@@ -6,6 +6,7 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { ArrowLeft, Copy, Crown, DoorOpen, Plus, Users, Volume2, VolumeX } from "lucide-react";
 import { cardKey, SUITS, type Announcement, type Card, type Room } from "@/lib/game";
 import { Board, Fan, MoveBar, Seat, Toasts } from "@/components/Table";
+import { HowToPlay } from "@/components/HowToPlay";
 
 const sortHand = (hand: Card[]) => [...hand].sort((a, b) => SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || a.rank - b.rank);
 const LAST_ROOM = "satti-last-room";
@@ -184,7 +185,7 @@ export default function Home() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="shell">
+      <main className={`shell ${room ? "in-game" : ""}`}>
         <header className="topbar">
           <a className="brand" href="#"><span className="brand-mark">S</span><span>SATTI<small>THE CLASSIC, DEALT ONLINE</small></span></a>
           <div className="top-actions"><span className="live-dot" /> PRIVATE TABLES <button className="icon-btn" onClick={() => setSound(!sound)} aria-label="Toggle sound">{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button></div>
@@ -200,8 +201,7 @@ export default function Home() {
                 <button className="primary-btn" onClick={createRoom} disabled={busy || !identity.id}><Plus size={17} /> Create a private table</button>
                 <div className="join-box"><input value={roomCode} onChange={(event) => setRoomCode(event.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={6} /><button onClick={() => joinRoom()} disabled={busy}><DoorOpen size={17} /> Join</button></div>
               </div>
-              <button className="rules-link" onClick={() => setShowRules(!showRules)}>How to play <span>↗</span></button>
-              {showRules && <div className="rules-panel"><b>The basics</b><p>Build each suit outward from its 7, placing the next higher or lower rank. Play one legal card on your turn. If you have no legal move, pass. First player to empty their hand wins the hand. First move must be 7♥. Game plays N hands (N = players). Score = sum of remaining cards (A=1, J=11, Q=12, K=13). Lowest total after all hands wins. CLEAR shows how many cards can be played in optimal sequence.</p></div>}
+              <button className="rules-link" onClick={() => setShowRules(true)}>How to play <span>↗</span></button>
               {error && <p className="error">{error}</p>}
             </div>
             <div className="hero-art"><div className="table-glow" /><div className="orbit orbit-one" /><div className="orbit orbit-two" />
@@ -212,7 +212,7 @@ export default function Home() {
           </section>
         ) : (
           <section className="game-wrap">
-            <div className="game-head"><button className="back-link" onClick={leaveRoom}><ArrowLeft size={16} /> Leave table</button><div className="room-meta"><span>PRIVATE TABLE</span><b>{room.code}</b><button onClick={copyInvite}><Copy size={14} />{copied ? "Copied" : "Invite friends"}</button></div><div className="players-count"><Users size={15} /> {players.length} PLAYERS</div></div>
+            <div className="game-head"><button className="back-link" onClick={leaveRoom}><ArrowLeft size={16} /> Leave table</button><div className="room-meta"><span>PRIVATE TABLE</span><b>{room.code}</b><button onClick={copyInvite}><Copy size={14} />{copied ? "Copied" : "Invite friends"}</button></div><button className="rules-link" onClick={() => setShowRules(true)}>How to play <span>?</span></button><div className="players-count"><Users size={15} /> {players.length} PLAYERS</div></div>
             {room.status === "waiting" || room.state.status === "lobby" ? (
               <div className="lobby-card">
                 <div className="eyebrow"><span /> TABLE OPEN</div><h2>Gather your people.</h2><p>Share the room code. The game begins when everyone is seated.</p>
@@ -259,6 +259,7 @@ export default function Home() {
             </div>
           </motion.div>
         )}
+        <HowToPlay open={showRules} onClose={() => setShowRules(false)} />
         <footer className="site-foot"><span>© SATTI CLUB</span><span>PLAY NICE. PLAY SMART.</span><span>♠ ♥ ♦ ♣</span></footer>
       </main>
     </MotionConfig>

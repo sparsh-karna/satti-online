@@ -263,3 +263,49 @@
   .pn-backs i{width:14px;height:20px;margin-left:-7px}.pn-brand{display:none}.fan{--cw:46px}
 }
 @media(prefers-reduced-motion:reduce){.pn-seat.active .pn-avatar{animation:none}}
+
+/* ───────── fit the table on one screen ───────── */
+.shell.in-game .topbar,.shell.in-game .site-foot{display:none}
+.shell.in-game .game-wrap{padding-top:14px;padding-bottom:10px}
+.pn-stage{width:min(100%,max(540px,calc((100vh - 400px) * 1.72)));width:min(100%,max(540px,calc((100dvh - 400px) * 1.72)));margin:46px auto 38px}
+.move-slot{min-height:40px}
+.fan{--cw:clamp(46px,5.2vw,62px)}
+.rules-link{display:inline-flex;gap:6px;align-items:center}
+@media(max-width:700px){.pn-stage{width:100%;aspect-ratio:4/4.3;margin:48px auto 40px}.fan{--cw:44px}}
+/* ───────── how to play ───────── */
+.ht-overlay{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:#050b08d9;backdrop-filter:blur(6px)}
+.ht-modal{position:relative;width:min(640px,100%);max-height:94vh;overflow:auto;padding:28px 28px 22px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(#10201a,#0a130f);box-shadow:0 30px 80px #000c}
+.ht-close{position:absolute;top:14px;right:14px;background:none;border:0;color:#aab6a9;padding:6px}
+.ht-step{font:9px 'DM Mono';letter-spacing:2px;color:var(--gold)}
+.ht-modal h2{margin:6px 0 16px;font:28px 'Playfair Display',serif}
+.ht-modal p{margin:16px 0 0;line-height:1.65;color:#dcd6c6;font-size:15px}.ht-modal p b{color:#f4e3b4}
+.ht-art{display:flex;flex-direction:column;gap:12px;padding:18px 14px;border-radius:12px;background:radial-gradient(ellipse at center,#18553c,#0e3a2a);border:1px solid #b59b6544;min-height:120px;justify-content:center}
+.ht-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.ht-label{font:8px 'DM Mono';letter-spacing:1.5px;color:#cbbf9a;width:100%}
+.ht-cards{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ht-card{position:relative;width:46px;height:64px;border-radius:7px;background:#f2eee4;color:#1a271e;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Georgia,serif;box-shadow:0 4px 10px #0008}
+.ht-card b{font-size:17px;line-height:1}.ht-card i{font-style:normal;font-size:19px;line-height:1.1}.ht-card.red{color:#a83d39}
+.ht-card.glow{box-shadow:0 0 0 2px #f4d58a,0 0 18px #f4d58aaa;transform:translateY(-5px)}
+.ht-card.dim{filter:brightness(.6) saturate(.5)}
+.ht-card.ghost{background:transparent;border:2px dashed #f4d58a;color:#f4d58a;box-shadow:none}.ht-card.ghost em{font:normal 15px Georgia}
+.ht-card u{position:absolute;bottom:-18px;text-decoration:none;font:7px 'DM Mono';letter-spacing:1px;color:#f4e3b4;white-space:nowrap}
+.ht-arrow{font:12px 'DM Mono';color:#f4e3b4;padding:0 2px}
+.ht-pill{padding:6px 12px;border-radius:999px;border:1px solid var(--gold);color:#f4e3b4;font:10px 'DM Mono';letter-spacing:1px;background:#0b1812}.ht-pill.warn{border-color:#c47a5a;color:#f0a68a}
+.ht-banner{align-self:center;padding:9px 18px;border-radius:999px;border:1px solid var(--gold);background:#13241bf2;color:#f4e3b4;font:10px 'DM Mono';letter-spacing:1.6px}
+.ht-seat{display:flex;flex-direction:column;gap:3px;padding:10px 20px;border:1px solid var(--line);border-radius:8px;background:#0b1812;text-align:center}.ht-seat small{font:8px 'DM Mono';color:#aab6a9}.ht-seat small.gold{color:var(--gold)}
+.ht-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:22px}
+.ht-nav>button{display:flex;align-items:center;gap:4px;padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:none;color:#e7dcc5}.ht-nav>button:disabled{opacity:.35}.ht-nav>.next{background:var(--gold);color:#172018;border-color:var(--gold);font-weight:600}
+.ht-dots{display:flex;gap:7px}.ht-dots button{width:8px;height:8px;border-radius:50%;border:0;padding:0;background:#3b4a40}.ht-dots button.on{background:var(--gold)}
+.pn-board{width:min(62%,610px)}.pn-seat{width:104px}.pn-plate{min-width:92px}
+@media(max-width:700px){.pn-board{width:84%}.pn-seat{width:84px}.pn-plate{min-width:76px}}
+
+/* ───────── bigger, crisper hand + exact opponent card counts ───────── */
+.pn-backs{position:absolute;top:-14px;left:50%;width:0;height:28px;z-index:1}
+.pn-backs i{position:absolute;left:-9.5px;top:0;margin:0;transform-origin:50% 160%}
+.fan{--cw:clamp(58px,6.6vw,82px);--ch:calc(var(--cw) * 1.45)}
+.fan-card{filter:none!important;backface-visibility:hidden;-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision;border:1px solid #bdb5a3;background:#fffdf8;box-shadow:0 6px 14px #0008}
+.fan-card:not(.ok)::after{content:"";position:absolute;inset:0;border-radius:inherit;background:rgba(18,28,22,.38);pointer-events:none}
+.fan-card.ok{box-shadow:0 0 0 2px #e6c77f,0 0 18px #d8b878aa,0 8px 16px #000a}
+.fc-corner{top:5px;left:6px;font:700 clamp(15px,1.7vw,21px)/1.02 Georgia,serif}
+.fc-mid{font-size:clamp(30px,4.2vw,50px)}
+.pn-stage{width:min(100%,max(540px,calc((100vh - 440px) * 1.72)));width:min(100%,max(540px,calc((100dvh - 440px) * 1.72)))}
+@media(max-width:700px){.fan{--cw:54px}.pn-backs{transform:scale(.8);top:-10px}.pn-stage{width:100%}}
