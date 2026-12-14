@@ -104,7 +104,7 @@ export default function Home() {
       await ensureAuth();
       const { data, error: rpcError } = await client().rpc(fn, args);
       if (rpcError) throw rpcError;
-      if (data?.room) { acceptRoom(data.room as Room, gen); localStorage.setItem(LAST_ROOM, data.room.id); }
+      if (data?.room) { acceptRoom(data.room as Room, gen) }
       return data;
     } catch (e) { setError(e instanceof Error ? e.message : (e as { message?: string })?.message || "Something went wrong."); return null; }
     finally { setBusy(false); }
@@ -120,12 +120,8 @@ export default function Home() {
     acceptRoom(data.room as Room, gen);
   }, [acceptRoom, identity.id, identity.secret]);
 
-  // Rejoin the last table after a refresh.
-  useEffect(() => {
-    if (!identity.secret) return;
-    const id = localStorage.getItem(LAST_ROOM);
-    if (id) loadRoom(id).catch(() => localStorage.removeItem(LAST_ROOM));
-  }, [identity.secret, loadRoom]);
+  // Always open on the landing page; clear any table remembered by an older version.
+  useEffect(() => { localStorage.removeItem(LAST_ROOM); }, []);
 
   // Realtime pushes a nudge; the authoritative, sanitized room always comes from satti_get_room. Polling is the slow fallback.
   useEffect(() => {
