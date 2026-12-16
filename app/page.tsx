@@ -3,41 +3,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { ArrowLeft, Copy, Crown, DoorOpen, Plus, Users, Volume2, VolumeX } from "lucide-react";
-import { cardKey, SUITS, type Announcement, type Card, type Room } from "@/lib/game";
-import { Board, Fan, MoveBar, Seat, Toasts } from "@/components/Table";
+import { ArrowLeft, Bot, Copy, Crown, DoorOpen, Plus, Users, Volume2, VolumeX, X } from "lucide-react";
+import { cardKey, SUITS, type Announcement, type Card, type GameState, type Suit } from "@/lib/game";
+import { GAMES, type Diff, type PRoom, type State325 } from "@/lib/platform";
+import { Board, DealFx, Fan, MoveBar, Seat, TimerBar, Toasts } from "@/components/Table";
+import { Table325 } from "@/components/Table325";
 import { HowToPlay } from "@/components/HowToPlay";
 
 const sortHand = (hand: Card[]) => [...hand].sort((a, b) => SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || a.rank - b.rank);
-const LAST_ROOM = "satti-last-room";
+const DIFFS: Diff[] = ["easy", "medium", "hard"];
 
 let supabase: SupabaseClient | null = null;
-let authReady: Promise<void> | null = null;
-function client() {
-  if (!supabase) {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !key) throw new Error("Add your Supabase URL and anon key to .env.local first.");
-    supabase = createClient(url, key);
-  }
-  return supabase;
-}
-/** Realtime only delivers rows the RLS policy allows, which needs a (guest) auth session. Failure just means polling is used. */
-function ensureAuth() {
-  if (!authReady) authReady = (async () => {
-    const sb = client();
-    const { data } = await sb.auth.getSession();
-    if (!data.session) await sb.auth.signInAnonymously().catch(() => {});
-  })();
-  return authReady;
+function realtime() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  return (supabase ??= createClient(url, key));
 }
 function getIdentity() {
   if (typeof window === "undefined") return { id: "", secret: "", name: "" };
-  let id = localStorage.getItem("satti-player-id");
-  let secret = localStorage.getItem("satti-player-secret");
+  let id = localStorage.getItem("satti-player-id"), secret = localStorage.getItem("satti-player-secret");
   if (!id) { id = crypto.randomUUID(); localStorage.setItem("satti-player-id", id); }
   if (!secret) { secret = crypto.randomUUID(); localStorage.setItem("satti-player-secret", secret); }
   return { id, secret, name: localStorage.getItem("satti-player-name") || "" };
+}
+async function api(action: string, payload: Record<string, unknown>) {
+  const res = await fetch("/api/game", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, ...payload }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong.");
+  return data as { room?: PRoom; unchanged?: boolean };
+}
+let actx: AudioContext | null = null;
+function tick() { // soft card-snap sound for each dealt card
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    actx ??= new AC(); const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime;
+    o.type = "triangle"; o.frequency.setValueAtTime(1300, t0); o.frequency.exponentialRampToValueAtTime(500, t0 + 0.05);
+    g.gain.setValueAtTime(0.05, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.06); o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + 0.07);
+  } catch { /* sound is optional */ }
 }
 function chime() {
   try {
@@ -53,7 +55,9 @@ export default function Home() {
   const [identity, setIdentity] = useState({ id: "", secret: "", name: "" });
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
-  const [room, setRoom] = useState<Room | null>(null);
+  const [pick, setPick] = useState<"satti" | "325">("satti");
+  const [botLevel, setBotLevel] = useState<Diff>("medium");
+  const [room, setRoom] = useState<PRoom | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sound, setSound] = useState(true);
@@ -62,10 +66,13 @@ export default function Home() {
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Announcement[]>([]);
+  const [dealK, setDealK] = useState<number | null>(null);
+  const [left, setLeft] = useState<number | null>(null);
+  const noticeSeen = useRef<{ room: string; id: string | null } | null>(null);
   const revisionRef = useRef(0);
-  const requestGenRef = useRef(0);
-  const live = useRef(false); // true while the Realtime channel is subscribed
+  const live = useRef(false);
   const seen = useRef<{ room: string; ids: Set<string> } | null>(null);
+  const dealSeen = useRef<{ room: string; id: number | undefined } | null>(null);
 
   useEffect(() => {
     const v = getIdentity(); setIdentity(v); setName(v.name);
@@ -73,117 +80,138 @@ export default function Home() {
     if (code) setRoomCode(code.toUpperCase());
   }, []);
 
-  const acceptRoom = useCallback((incoming: Room, gen: number) => {
-    setRoom(prev => {
-      if (gen !== requestGenRef.current) return prev;
-      if (prev?.id === incoming.id && prev.revision > incoming.revision) return prev; // never go backwards
-      revisionRef.current = incoming.revision;
-      return incoming;
-    });
-  }, []);
+  const skew = useRef(0); // server clock minus my clock, so every player sees the same countdown
+  const soundRef = useRef(true); soundRef.current = sound;
+  const accept = useCallback((r: PRoom) => { skew.current = r.serverNow - Date.now(); setRoom(prev => {
+    if (prev?.id === r.id && prev.revision > r.revision) return prev; // never go backwards
+    revisionRef.current = r.revision; return r;
+  }); }, []);
+  const creds = useMemo(() => ({ playerId: identity.id, secret: identity.secret }), [identity.id, identity.secret]);
 
-  const me = room?.state.players.find(p => p.id === identity.id);
-  const myIndex = room ? room.state.players.findIndex(p => p.id === identity.id) : -1;
-  const current = room?.state.players[room.state.turn];
-  const playing = room?.state.status === "playing";
-  const myTurn = !!room && playing && current?.id === identity.id;
-  const moves = useMemo(() => sortHand(me?.playableCards ?? []), [me?.playableCards]);
-  const playableKeys = useMemo(() => new Set(moves.map(cardKey)), [moves]);
-  const hand = useMemo(() => sortHand(me?.hand ?? []), [me?.hand]);
-  const canPass = myTurn && moves.length === 0;
-  const isHost = room?.host_id === identity.id;
-  const handsPlayed = room?.state.handsPlayed ?? 0, totalHands = room?.state.totalHands ?? 0;
-  const handOver = room?.state.status === "finished" && handsPlayed < totalHands;
-  const gameOver = room?.state.status === "finished" && handsPlayed >= totalHands;
-  const winnerName = room?.state.players.find(p => p.id === room.state.winner)?.name;
-
-  async function action(fn: string, args: Record<string, unknown>) {
+  async function act(action: string, extra: Record<string, unknown> = {}) {
     setError(""); setBusy(true);
-    const gen = ++requestGenRef.current;
-    try {
-      await ensureAuth();
-      const { data, error: rpcError } = await client().rpc(fn, args);
-      if (rpcError) throw rpcError;
-      if (data?.room) { acceptRoom(data.room as Room, gen) }
-      return data;
-    } catch (e) { setError(e instanceof Error ? e.message : (e as { message?: string })?.message || "Something went wrong."); return null; }
+    try { const d = await api(action, { ...creds, roomId: room?.id, ...extra }); if (d.room) accept(d.room); return d.room ?? null; }
+    catch (e) { setError(e instanceof Error ? e.message : "Something went wrong."); return null; }
     finally { setBusy(false); }
   }
+  const refresh = useCallback(async (id: string) => {
+    try { const d = await api("view", { ...creds, roomId: id, since: revisionRef.current }); if (d.room) accept(d.room); } catch { /* retry on next tick */ }
+  }, [accept, creds]);
 
-  const loadRoom = useCallback(async (id: string) => {
-    if (!identity.id || !identity.secret) return;
-    await ensureAuth();
-    const gen = ++requestGenRef.current;
-    const { data, error: rpcError } = await client().rpc("satti_get_room", { p_room_id: id, p_player_id: identity.id, p_player_secret: identity.secret });
-    if (rpcError) throw rpcError;
-    if (!data?.room) throw new Error("Room not found.");
-    acceptRoom(data.room as Room, gen);
-  }, [acceptRoom, identity.id, identity.secret]);
-
-  // Always open on the landing page; clear any table remembered by an older version.
-  useEffect(() => { localStorage.removeItem(LAST_ROOM); }, []);
-
-  // Realtime pushes a nudge; the authoritative, sanitized room always comes from satti_get_room. Polling is the slow fallback.
+  // Realtime: the server broadcasts a version nudge; each client then fetches its own private view. Polling is the slow fallback.
   useEffect(() => {
-    if (!room?.id || !identity.secret) return;
-    const roomId = room.id; let channel: ReturnType<SupabaseClient["channel"]> | null = null; let stop = false;
-    void ensureAuth().then(() => {
-      if (stop) return;
-      channel = client().channel(`satti-room-${roomId}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "satti_room_public", filter: `id=eq.${roomId}` },
-          payload => { if (Number((payload.new as { revision?: number }).revision) > revisionRef.current) void loadRoom(roomId).catch(() => {}); })
-        .subscribe(status => { live.current = status === "SUBSCRIBED"; });
-    });
+    if (!room?.id || !creds.secret) return;
+    const id = room.id, sb = realtime();
+    const ch = sb?.channel(`room-${id}`).on("broadcast", { event: "v" }, ({ payload }) => { if (Number(payload?.version) > revisionRef.current) void refresh(id); })
+      .subscribe(s => { live.current = s === "SUBSCRIBED"; });
     let tick = 0;
-    const poll = window.setInterval(() => { if (!live.current || ++tick % 4 === 0) loadRoom(roomId).catch(() => {}); }, 2500);
-    return () => { stop = true; live.current = false; window.clearInterval(poll); if (channel) void client().removeChannel(channel); };
-  }, [identity.secret, loadRoom, room?.id]);
+    const poll = window.setInterval(() => { if (!live.current || ++tick % 4 === 0) void refresh(id); }, 2500);
+    return () => { live.current = false; window.clearInterval(poll); if (ch && sb) void sb.removeChannel(ch); };
+  }, [creds.secret, refresh, room?.id]);
 
-  // CLEAR announcements: every id is shown exactly once; history present on arrival is never replayed.
+  const isSatti = room?.game === "satti";
+  const sr = room && isSatti && room.state ? (room.state as GameState) : null;
+  const t = room && room.game === "325" && room.state ? (room.state as State325) : null;
+  const isHost = room?.host_id === identity.id;
+  const inLobby = !!room && room.status === "waiting";
+  const dealing = dealK !== null;
+
+  // Deal animation: when a new deal arrives, cards are dealt one at a time. Never replayed for a table you just rejoined.
+  const dealId = (room?.state as { dealId?: number } | null)?.dealId;
   useEffect(() => {
-    if (!room) { seen.current = null; setToasts([]); return; }
-    if (seen.current?.room !== room.id) { seen.current = { room: room.id, ids: new Set(room.state.activity.map(a => a.id)) }; return; }
-    const fresh = room.state.activity.filter(a => !seen.current!.ids.has(a.id));
+    if (!room) { dealSeen.current = null; setDealK(null); return; }
+    if (!dealSeen.current || dealSeen.current.room !== room.id) { dealSeen.current = { room: room.id, id: dealId }; return; }
+    if (dealId === undefined || dealSeen.current.id === dealId) return;
+    dealSeen.current.id = dealId;
+    const total = room.game === "satti" ? 52 : 30, step = room.game === "satti" ? 60 : 90; let k = 0; setDealK(0);
+    const iv = window.setInterval(() => { k++; setDealK(Math.min(k, total)); if (soundRef.current) tick(); if (k >= total) { window.clearInterval(iv); window.setTimeout(() => setDealK(null), 400); } }, step);
+    return () => window.clearInterval(iv);
+  }, [dealId, room?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The host's browser paces the bots (about one move a second); the server decides every move.
+  useEffect(() => {
+    if (!room || !isHost || !room.botTurn || dealing) return;
+    const id = window.setTimeout(() => { void api("bot", { ...creds, roomId: room.id, expectedVersion: room.revision }).then(d => d.room && accept(d.room)).catch(() => {}); }, room.game === "325" ? 1100 : 900);
+    return () => window.clearTimeout(id);
+  }, [room, isHost, dealing, creds, accept]);
+
+  // Turn timer. The server owns the deadline; any seated player reports an expired clock and the server auto-plays.
+  useEffect(() => {
+    const dl = room?.deadline, id = room?.id;
+    if (!dl || !id) { setLeft(null); return; }
+    let fired = false;
+    const run = () => {
+      const l = Math.ceil((dl - (Date.now() + skew.current)) / 1000); setLeft(Math.max(0, l));
+      if (l <= 0 && !fired) { fired = true; window.setTimeout(() => { void api("timeout", { ...creds, roomId: id }).then(d => d.room && accept(d.room)).catch(() => {}); }, 150 + Math.random() * 700); }
+    };
+    run(); const iv = window.setInterval(run, 250); return () => window.clearInterval(iv);
+  }, [room?.deadline, room?.id, creds, accept]);
+  useEffect(() => { // "X ran out of time" notice, shown once to everyone
+    if (!room) { noticeSeen.current = null; return; }
+    if (noticeSeen.current?.room !== room.id) { noticeSeen.current = { room: room.id, id: room.notice?.id ?? null }; return; }
+    const n = room.notice; if (!n || noticeSeen.current.id === n.id) return;
+    noticeSeen.current.id = n.id; const a = { id: n.id, playerId: "", clear: 0, text: n.text.toUpperCase(), revision: room.revision };
+    setToasts(x => [...x, a].slice(-3)); window.setTimeout(() => setToasts(x => x.filter(y => y.id !== a.id)), 4200);
+  }, [room]);
+
+  // CLEAR announcements: shown once each, never replayed.
+  useEffect(() => {
+    if (!room || !sr) { seen.current = null; return; }
+    if (seen.current?.room !== room.id) { seen.current = { room: room.id, ids: new Set(sr.activity.map(a => a.id)) }; return; }
+    const fresh = sr.activity.filter(a => !seen.current!.ids.has(a.id));
     if (!fresh.length) return;
-    fresh.forEach(a => { seen.current!.ids.add(a.id); window.setTimeout(() => setToasts(t => t.filter(x => x.id !== a.id)), 5200); });
-    setToasts(t => [...t, ...fresh].slice(-3));
-    if (sound) chime();
-  }, [room, sound]);
+    fresh.forEach(a => { seen.current!.ids.add(a.id); window.setTimeout(() => setToasts(x => x.filter(y => y.id !== a.id)), 5200); });
+    setToasts(x => [...x, ...fresh].slice(-3)); if (sound) chime();
+  }, [room, sr, sound]);
+  useEffect(() => { setSelected(null); setHover(null); }, [room?.revision]);
 
-  useEffect(() => { if (!myTurn) { setSelected(null); setHover(null); } }, [myTurn, room?.revision]);
+  // Satti view model
+  const me = sr?.players.find(p => p.id === identity.id);
+  const myIndex = sr ? sr.players.findIndex(p => p.id === identity.id) : -1;
+  const current = sr?.players[sr.turn];
+  const playing = sr?.status === "playing";
+  const myTurn = !!sr && playing && current?.id === identity.id;
+  const moves = useMemo(() => sortHand(me?.playableCards ?? []), [me?.playableCards]);
+  const playableKeys = useMemo(() => new Set(moves.map(cardKey)), [moves]);
+  const hand = useMemo(() => (dealing ? [] : sortHand(me?.hand ?? [])), [me?.hand, dealing]);
+  const handsPlayed = sr?.handsPlayed ?? 0, totalHands = sr?.totalHands ?? 0;
+  const handOver = sr?.status === "finished" && handsPlayed < totalHands;
+  const gameOver = sr?.status === "finished" && handsPlayed >= totalHands;
+  const winnerName = sr?.players.find(p => p.id === sr.winner)?.name;
 
-  const creds = { p_player_id: identity.id, p_player_secret: identity.secret };
+  const players = useMemo(() => {
+    const base = (sr?.players ?? t?.players.map(p => ({ ...p, clear: 0, score: 0 })) ?? []) as GameState["players"];
+    const n = base.length;
+    return dealK === null || n === 0 ? base : base.map((p, i) => ({ ...p, cardsLeft: Math.min(p.cardsLeft, Math.floor((dealK + n - 1 - i) / n)) }));
+  }, [sr, t, dealK]);
+  const ordered = myIndex < 0 ? players : [...players.slice(myIndex), ...players.slice(0, myIndex)];
+  const log = [...(sr?.activity ?? [])].reverse().slice(0, 4);
+  const meIdx325 = t ? t.players.findIndex(p => p.id === identity.id) : -1;
+  const dealFx = dealK !== null && room ? <DealFx k={dealK} n={room.seats.length} me={isSatti ? myIndex : meIdx325} /> : null;
+
   async function createRoom() {
     if (!name.trim()) return setError("Enter your name first.");
     localStorage.setItem("satti-player-name", name.trim());
-    await action("satti_create_room", { p_name: name.trim(), ...creds });
+    await act("create", { game: pick, name: name.trim() });
   }
-  async function joinRoom(code = roomCode) {
+  async function joinRoom() {
     if (!name.trim()) return setError("Enter your name first.");
-    if (!code.trim()) return setError("Enter a room code.");
+    if (!roomCode.trim()) return setError("Enter a room code.");
     localStorage.setItem("satti-player-name", name.trim());
-    await action("satti_join_room", { p_code: code.trim().toUpperCase(), p_name: name.trim(), ...creds });
+    await act("join", { code: roomCode.trim(), name: name.trim() });
   }
-  const play = async (card: Card) => { if (room && myTurn && playableKeys.has(cardKey(card))) { setSelected(null); await action("satti_play_card", { p_room_id: room.id, ...creds, p_card: card }); } };
-  const pass = async () => { if (room && canPass) await action("satti_pass_turn", { p_room_id: room.id, ...creds }); };
-  const start = async () => { if (room) await action("satti_start_game", { p_room_id: room.id, ...creds }); };
-  const nextHand = async () => { if (room) await action("satti_next_hand", { p_room_id: room.id, ...creds }); };
-  async function copyInvite() {
-    if (!room) return;
-    await navigator.clipboard.writeText(`${window.location.origin}/?room=${room.code}`);
-    setCopied(true); window.setTimeout(() => setCopied(false), 1800);
-  }
-  function leaveRoom() { requestGenRef.current += 1; localStorage.removeItem(LAST_ROOM); setRoom(null); }
-
-  const players = room?.state.players ?? [];
-  const ordered = myIndex < 0 ? players : [...players.slice(myIndex), ...players.slice(0, myIndex)]; // you first => bottom seat
-  const log = [...(room?.state.activity ?? [])].reverse().slice(0, 4);
+  const play = (card: Card) => { if (room && myTurn && playableKeys.has(cardKey(card))) void act("play", { card }); };
+  const copyInvite = async () => { if (!room) return; await navigator.clipboard.writeText(`${window.location.origin}/?room=${room.code}`); setCopied(true); window.setTimeout(() => setCopied(false), 1800); };
+  const leave = () => { setRoom(null); setToasts([]); revisionRef.current = 0; };
+  const clock = !dealing && left !== null && room?.timer ? <TimerBar left={left} total={room.timer} /> : null;
+  const maxSeats = room ? (room.game === "satti" ? 6 : 3) : 0;
+  const canStart = !!room && (room.game === "satti" ? room.seats.length >= 2 : room.seats.length === 3);
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className={`shell ${room ? "in-game" : ""}`}>
+      <main className={`shell ${room ? "in-game" : ""} theme-${room?.game ?? pick}`}>
         <header className="topbar">
-          <a className="brand" href="#"><span className="brand-mark">S</span><span>SATTI<small>THE CLASSIC, DEALT ONLINE</small></span></a>
+          <a className="brand" href="#"><span className="brand-mark">C</span><span>CARDROOM<small>CLASSIC CARD GAMES, DEALT ONLINE</small></span></a>
           <div className="top-actions"><span className="live-dot" /> PRIVATE TABLES <button className="icon-btn" onClick={() => setSound(!sound)} aria-label="Toggle sound">{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button></div>
         </header>
         {!room ? (
@@ -191,11 +219,13 @@ export default function Home() {
             <div className="hero-copy">
               <div className="eyebrow"><span /> A LITTLE FRIENDLY COMPETITION</div>
               <h1>The table<br /><em>is yours.</em></h1>
-              <p className="lead">Your people. Your cards. Your bragging rights.<br />Bring your crew together for a game of Satti.</p>
-              <div className="name-field"><label>YOUR TABLE NAME</label><input value={name} onChange={(event) => setName(event.target.value)} placeholder="What should friends call you?" maxLength={18} /></div>
+              <p className="lead">Pick a game, bring your crew — or fill the empty seats with bots.</p>
+              <div className="game-picks">{(Object.keys(GAMES) as ("satti" | "325")[]).map(k => <button key={k} className={`game-pick ${pick === k ? "on" : ""}`} onClick={() => setPick(k)}>
+                <b>{GAMES[k].name}</b><span>{GAMES[k].blurb}</span><small>{GAMES[k].players}</small></button>)}</div>
+              <div className="name-field"><label>YOUR TABLE NAME</label><input value={name} onChange={e => setName(e.target.value)} placeholder="What should friends call you?" maxLength={18} /></div>
               <div className="entry-actions">
-                <button className="primary-btn" onClick={createRoom} disabled={busy || !identity.id}><Plus size={17} /> Create a private table</button>
-                <div className="join-box"><input value={roomCode} onChange={(event) => setRoomCode(event.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={6} /><button onClick={() => joinRoom()} disabled={busy}><DoorOpen size={17} /> Join</button></div>
+                <button className="primary-btn" onClick={createRoom} disabled={busy || !identity.id}><Plus size={17} /> Create a {GAMES[pick].name} table</button>
+                <div className="join-box"><input value={roomCode} onChange={e => setRoomCode(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={8} /><button onClick={joinRoom} disabled={busy}><DoorOpen size={17} /> Join</button></div>
               </div>
               <button className="rules-link" onClick={() => setShowRules(true)}>How to play <span>↗</span></button>
               {error && <p className="error">{error}</p>}
@@ -208,55 +238,65 @@ export default function Home() {
           </section>
         ) : (
           <section className="game-wrap">
-            <div className="game-head"><button className="back-link" onClick={leaveRoom}><ArrowLeft size={16} /> Leave table</button><div className="room-meta"><span>PRIVATE TABLE</span><b>{room.code}</b><button onClick={copyInvite}><Copy size={14} />{copied ? "Copied" : "Invite friends"}</button></div><button className="rules-link" onClick={() => setShowRules(true)}>How to play <span>?</span></button><div className="players-count"><Users size={15} /> {players.length} PLAYERS</div></div>
-            {room.status === "waiting" || room.state.status === "lobby" ? (
+            <div className="game-head"><button className="back-link" onClick={leave}><ArrowLeft size={16} /> Leave table</button><div className="room-meta"><span>{GAMES[room.game].name.toUpperCase()}</span><b>{room.code}</b><button onClick={copyInvite}><Copy size={14} />{copied ? "Copied" : "Invite friends"}</button></div><button className="rules-link" onClick={() => setShowRules(true)}>How to play <span>?</span></button><div className="players-count"><Users size={15} /> {room.seats.length} PLAYERS</div></div>
+            {inLobby ? (
               <div className="lobby-card">
-                <div className="eyebrow"><span /> TABLE OPEN</div><h2>Gather your people.</h2><p>Share the room code. The game begins when everyone is seated.</p>
+                <div className="eyebrow"><span /> {GAMES[room.game].name.toUpperCase()} · TABLE OPEN</div><h2>Gather your people.</h2><p>Share the room code. {room.game === "325" ? "3-2-5 needs exactly three players." : "Satti seats 2 to 6 players."}</p>
                 <div className="invite-code">{room.code}<button onClick={copyInvite}><Copy size={16} /></button></div>
-                <div className="seated-list">{players.map(p => <div className="seated" key={p.id}><div className="avatar">{p.name.slice(0, 1).toUpperCase()}</div><span>{p.name}</span>{p.id === room.host_id && <Crown size={14} />}</div>)}</div>
-                {isHost ? <button className="primary-btn start-btn" onClick={start} disabled={busy || players.length < 2}>Start game <span>→</span></button> : <p className="waiting-note">Waiting for the host to deal the cards…</p>}
-                {players.length < 2 && <p className="hint">At least 2 players are needed.</p>}
+                <div className="seated-list">{room.seats.map(s => <div className="seated" key={s.id}><div className="avatar">{s.bot ? <Bot size={15} /> : s.name.slice(0, 1).toUpperCase()}</div><span>{s.name}</span>
+                  {s.id === room.host_id && <Crown size={14} />}
+                  {s.bot && <span className="bot-ctl">{isHost ? <select value={s.bot} onChange={e => void act("setBot", { botId: s.id, difficulty: e.target.value })}>{DIFFS.map(d => <option key={d} value={d}>{d}</option>)}</select> : <em>{s.bot}</em>}
+                    {isHost && <button onClick={() => void act("removeBot", { botId: s.id })} aria-label="Remove bot"><X size={14} /></button>}</span>}</div>)}</div>
+                {isHost && room.seats.length < maxSeats && <div className="bot-add"><Bot size={16} /> Add a bot <select value={botLevel} onChange={e => setBotLevel(e.target.value as Diff)}>{DIFFS.map(d => <option key={d} value={d}>{d}</option>)}</select>
+                  <button className="ghost-btn" disabled={busy} onClick={() => void act("addBot", { difficulty: botLevel })}>+ Add</button></div>}
+                <div className="bot-add">⏱ Turn timer {isHost ? <select value={room.timer} onChange={e => void act("setTimer", { timer: Number(e.target.value) })}>{[0, 10, 15, 20, 30, 45, 60, 90].map(v => <option key={v} value={v}>{v ? `${v}s per move` : "Off"}</option>)}</select> : <em className="timer-val">{room.timer ? `${room.timer}s per move` : "Off"}</em>}</div>
+                {isHost ? <button className="primary-btn start-btn" onClick={() => act("start")} disabled={busy || !canStart}>Start game <span>→</span></button> : <p className="waiting-note">Waiting for the host to deal the cards…</p>}
+                {!canStart && <p className="hint">{room.game === "325" ? "Exactly 3 players are needed (add bots to fill seats)." : "At least 2 players are needed."}</p>}
                 {error && <p className="error">{error}</p>}
               </div>
-            ) : (
+            ) : t ? (
+              <Table325 room={room} st={t} meId={identity.id} busy={busy} dealing={dealing} dealFx={dealFx} players={players} isHost={isHost} error={error} clock={clock} toasts={toasts}
+                selected={selected} setSelected={setSelected} onTrump={(s: Suit) => void act("trump", { suit: s })} onPlay={c => void act("play", { card: c })}
+                onGive={(c, i) => void act("give", { card: c, index: i })} onNext={() => void act("next")} />
+            ) : sr && (
               <div className="table-scene">
                 <div className="table-topline">
-                  <span>{gameOver ? "GAME COMPLETE" : handOver ? "HAND COMPLETE" : myTurn ? "YOUR TURN" : `WAITING FOR ${(current?.name || "PLAYER").toUpperCase()}`}</span>
-                  {myTurn && <span className="turn-compact"><span className="pulse" /> {moves.length} {moves.length === 1 ? "MOVE" : "MOVES"}</span>}
+                  <span>{dealing ? "DEALING…" : gameOver ? "GAME COMPLETE" : handOver ? "HAND COMPLETE" : myTurn ? "YOUR TURN" : `WAITING FOR ${(current?.name || "PLAYER").toUpperCase()}`}</span>
+                  {myTurn && !dealing && <span className="turn-compact"><span className="pulse" /> {moves.length} {moves.length === 1 ? "MOVE" : "MOVES"}</span>}
                   <span>HAND {Math.min(handsPlayed + (handOver || gameOver ? 0 : 1), totalHands)} / {totalHands}</span>
                 </div>
+                {clock}
                 <div className="pn-stage">
-                  <div className="pn-oval"><div className="pn-brand">SATTI <span>✦</span> CLUB</div><Board board={room.state.board} /></div>
-                  <Toasts items={toasts} />
-                  {ordered.map((p, i) => <Seat key={p.id} p={p} i={i} n={ordered.length} me={p.id === identity.id} host={p.id === room.host_id} showScore={totalHands > 1}
-                    active={!!playing && current?.id === p.id} />)}
+                  <div className="pn-oval"><div className="pn-brand">SATTI <span>✦</span> TABLE</div><Board board={sr.board} /></div>
+                  <Toasts items={toasts} />{dealFx}
+                  {ordered.map((p, i) => <Seat key={p.id} p={p} i={i} n={ordered.length} me={p.id === identity.id} host={p.id === room.host_id} showScore={totalHands > 1} active={!dealing && !!playing && current?.id === p.id} />)}
                 </div>
                 <div className="move-slot"><AnimatePresence mode="wait">
-                  {myTurn && <MoveBar key={`m${room.revision}`} moves={moves} onPlay={play} onPass={pass} onHover={setHover} busy={busy} note={room.state.mustPlaySevenHearts ? "FIRST MOVE: 7♥" : undefined} />}
+                  {myTurn && !dealing && <MoveBar key={`m${room.revision}`} moves={moves} onPlay={play} onPass={() => void act("pass")} onHover={setHover} busy={busy} note={sr.mustPlaySevenHearts ? "FIRST MOVE: 7♥" : undefined} />}
                 </AnimatePresence></div>
-                <Fan hand={hand} playable={playableKeys} myTurn={myTurn} selected={selected} hover={hover} busy={busy} onSelect={setSelected} onPlay={play} />
+                <Fan hand={hand} playable={playableKeys} myTurn={myTurn && !dealing} selected={selected} hover={hover} busy={busy} onSelect={setSelected} onPlay={play} />
                 {log.length > 0 && <div className="activity-log" aria-label="Game activity">{log.map(a => <span key={a.id}>✦ {a.text}</span>)}</div>}
                 {error && <p className="error">{error}</p>}
               </div>
             )}
           </section>
         )}
-        {(handOver || gameOver) && room && (
+        {sr && (handOver || gameOver) && room && (
           <motion.div className="hand-complete-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
             <div className="hand-complete-modal">
               <div className="modal-header"><Crown size={28} /> {gameOver ? "GAME COMPLETE" : "HAND COMPLETE"}</div>
               <p className="winner-text">{gameOver ? `${winnerName} wins the game!` : `${winnerName} won the hand!`}</p>
-              <div className="hand-scores">{[...players].sort((a, b) => a.score - b.score).map(p => (
-                <div key={p.id} className={`score-row ${p.id === room.state.winner ? "winner" : ""}`}><span className="score-name">{p.name}{p.id === identity.id ? " (YOU)" : ""}</span><span className="score-value">{p.score} pts</span></div>))}</div>
+              <div className="hand-scores">{[...sr.players].sort((a, b) => a.score - b.score).map(p => (
+                <div key={p.id} className={`score-row ${p.id === sr.winner ? "winner" : ""}`}><span className="score-name">{p.name}{p.id === identity.id ? " (YOU)" : ""}</span><span className="score-value">{p.score} pts</span></div>))}</div>
               <p className="hands-remaining">{gameOver ? "Lowest total wins." : `Hand ${handsPlayed} of ${totalHands} complete.`}</p>
-              {handOver && (isHost ? <button className="primary-btn" onClick={nextHand} disabled={busy}>Deal next hand <span>→</span></button> : <p className="waiting-note">Waiting for the host to deal…</p>)}
-              {gameOver && <button className="primary-btn" onClick={leaveRoom}>Back to lobby</button>}
+              {handOver && (isHost ? <button className="primary-btn" onClick={() => void act("next")} disabled={busy}>Deal next hand <span>→</span></button> : <p className="waiting-note">Waiting for the host to deal…</p>)}
+              {gameOver && <button className="primary-btn" onClick={leave}>Back to lobby</button>}
               {error && <p className="error">{error}</p>}
             </div>
           </motion.div>
         )}
-        <HowToPlay open={showRules} onClose={() => setShowRules(false)} />
-        <footer className="site-foot"><span>© SATTI CLUB</span><span>PLAY NICE. PLAY SMART.</span><span>♠ ♥ ♦ ♣</span></footer>
+        <HowToPlay open={showRules} onClose={() => setShowRules(false)} game={room?.game ?? pick} />
+        <footer className="site-foot"><span>© CARDROOM</span><span>PLAY NICE. PLAY SMART.</span><span>♠ ♥ ♦ ♣</span></footer>
       </main>
     </MotionConfig>
   );

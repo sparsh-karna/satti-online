@@ -26,7 +26,7 @@ export function ClearCount({ value }: { value: number }) {
 }
 
 /** One seat on the rim of the oval. Position comes from CSS vars so media queries can reshape the ellipse. */
-export function Seat({ p, i, n, me, active, host, showScore }: { p: Player; i: number; n: number; me: boolean; active: boolean; host: boolean; showScore: boolean }) {
+export function Seat({ p, i, n, me, active, host, showScore, tag, noClear, badge }: { p: Player; i: number; n: number; me: boolean; active: boolean; host: boolean; showScore: boolean; tag?: string; noClear?: boolean; badge?: number }) {
   const a = Math.PI / 2 + (i * 2 * Math.PI) / n; // seat 0 (you) at the bottom, turn order runs clockwise
   const backs = me ? 0 : p.cardsLeft; // one face-down card per card actually held
   const spacing = Math.min(10, 84 / Math.max(backs, 1));
@@ -35,11 +35,13 @@ export function Seat({ p, i, n, me, active, host, showScore }: { p: Player; i: n
     <div className="pn-backs" aria-hidden><AnimatePresence initial={false}>{Array.from({ length: backs }, (_, k) =>
       <motion.i key={k} initial={{ opacity: 0, y: 10 }} exit={{ opacity: 0, y: 24, scale: 0.6 }} transition={{ duration: 0.28, ease }}
         animate={{ opacity: 1, y: 0, x: (k - (backs - 1) / 2) * spacing, rotate: backs === 1 ? 0 : -spread / 2 + (k * spread) / (backs - 1) }} />)}</AnimatePresence></div>
-    <div className="pn-avatar">{p.name.slice(0, 1).toUpperCase()}{host && <Crown size={11} className="pn-crown" />}</div>
+    <div className="pn-avatar">{p.name.slice(0, 1).toUpperCase()}{badge !== undefined && <b className="pn-badge">{badge}</b>}{host && <Crown size={11} className="pn-crown" />}</div>
     <div className="pn-plate">
       <b>{p.name}{me ? " (you)" : ""}</b>
+      {p.bot && <span className="pn-bot">BOT · {p.bot.toUpperCase()}</span>}
       <span>{p.cardsLeft} {p.cardsLeft === 1 ? "card" : "cards"}{showScore ? ` · ${p.score} pts` : ""}</span>
-      {p.cardsLeft > 0 && p.cardsLeft <= 3 && <span className="pn-clear low">CLEAR <ClearCount value={p.clear} /></span>}
+      {tag && <span className="pn-tag">{tag}</span>}
+      {!noClear && p.cardsLeft > 0 && p.cardsLeft <= 3 && <span className="pn-clear low">CLEAR <ClearCount value={p.clear} /></span>}
     </div>
   </div>;
 }
@@ -97,4 +99,19 @@ export function Toasts({ items }: { items: Announcement[] }) {
   return <div className="pn-toasts" aria-live="assertive"><AnimatePresence>{items.map(a =>
     <motion.div key={a.id} className="clear-announcement" layout initial={{ opacity: 0, y: -12, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3, ease }}>
       <Sparkles size={14} /> {a.text}</motion.div>)}</AnimatePresence></div>;
+}
+
+/** Cards are dealt one at a time from the middle of the table to each seat in turn. */
+export function DealFx({ k, n, me }: { k: number; n: number; me: number }) {
+  if (k < 1) return null;
+  const seat = (k - 1) % n, pos = (seat - me + n) % n, a = Math.PI / 2 + (pos * 2 * Math.PI) / n;
+  return <>
+    <div className="deal-deck" aria-hidden />
+    <motion.i key={k} className="deal-card" aria-hidden initial={{ left: "50%", top: "50%", opacity: 1, scale: 1, rotate: 0 }}
+      animate={{ left: `${50 + 41 * Math.cos(a)}%`, top: `${50 + 40 * Math.sin(a)}%`, opacity: 0.15, scale: 0.7, rotate: 200 }} transition={{ duration: 0.3, ease: "easeIn" }} />
+  </>;
+}
+
+export function TimerBar({ left, total }: { left: number; total: number }) {
+  return <div className={`timer ${left <= 5 ? "low" : ""}`} role="timer" aria-label={`${left} seconds left`}><i style={{ width: `${Math.min(100, (100 * left) / Math.max(total, 1))}%` }} /><span>⏱ {left}s</span></div>;
 }

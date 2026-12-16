@@ -17,7 +17,9 @@ function Face({ s, r, tone = "plain", tag }: { s: Suit; r: number; tone?: Tone; 
 const Row = ({ children, label }: { children: ReactNode; label?: string }) => <div className="ht-row">{label && <span className="ht-label">{label}</span>}<div className="ht-cards">{children}</div></div>;
 const Arrow = ({ t }: { t?: string }) => <span className="ht-arrow">{t ?? "→"}</span>;
 
-const steps: { title: string; text: ReactNode; art: ReactNode }[] = [
+type Step = { title: string; text: ReactNode; art: ReactNode };
+const Back = ({ on }: { on?: boolean }) => <span className={`ht-card back ${on ? "glow" : ""}`} />;
+const SATTI: Step[] = [
   { title: "The goal", text: <>All 52 cards are dealt out. <b>Be the first to empty your hand.</b> The game is played in rounds, one hand per player, and the player with the <b>lowest total score</b> at the end wins.</>,
     art: <Row label="YOUR HAND">{[[ "S",3],["H",9],["D",12],["C",7],["H",1]].map(([s,r],i)=><Face key={i} s={s as Suit} r={r as number} />)}<Arrow t="→" /><span className="ht-pill">0 cards = you win the hand</span></Row> },
   { title: "Who opens", text: <>The player holding the <b>7 of Hearts</b> goes first, and that 7♥ must be their first card. Turns then pass clockwise around the table.</>,
@@ -36,18 +38,39 @@ const steps: { title: string; text: ReactNode; art: ReactNode }[] = [
     art: <Row label="LEFT IN HAND"><Face s="H" r={4} /><Face s="S" r={11} /><Arrow t="= 4 + 11" /><span className="ht-pill">15 points</span></Row> },
 ];
 
-export function HowToPlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+const G325: Step[] = [
+  { title: "30 cards, 3 players", text: <>The deck is <b>A K Q J 10 9 8</b> in all four suits plus the <b>7♠ and 7♥</b>. Aces are high, 7s are lowest. Each player gets 10 cards. The game goes on for as many rounds as you like.</>,
+    art: <><Row label="EVERY SUIT">{[14,13,12,11,10,9,8].map(r=><Face key={r} s="S" r={r} />)}</Row><Row label="PLUS TWO 7s"><Face s="S" r={7} tone="glow" /><Face s="H" r={7} tone="glow" /></Row></> },
+  { title: "Secret targets: 3, 2 and 5", text: <>Every round each player gets a target number of tricks: <b>3, 2 or 5</b>. The first round is random, then the targets move one seat clockwise each round.</>,
+    art: <Row label="THIS ROUND"><span className="ht-pill">Ada · 3</span><span className="ht-pill">You · 2</span><span className="ht-pill">Bo · 5</span><Arrow t="→ next round →" /><span className="ht-pill">Ada · 5</span><span className="ht-pill">You · 3</span><span className="ht-pill">Bo · 2</span></Row> },
+  { title: "Trump from five cards", text: <>The player with target <b>5</b> sees only their first <b>5 cards</b>, picks the trump suit, then the other 5 are revealed. That player also leads the first trick.</>,
+    art: <><Row label="YOUR FIRST 5"><Face s="S" r={14} /><Face s="S" r={12} /><Face s="H" r={9} /><Face s="D" r={13} /><Face s="C" r={8} /><Back /><Back /><Back /><Back /><Back /></Row><Row label="PICK TRUMP"><span className="ht-pill">♠ Spades</span></Row></> },
+  { title: "Playing a trick", text: <>Play goes clockwise, one card each. You <b>must follow the suit led</b> if you can. If you can't, play anything — even a trump. <b>Highest trump wins</b>; with no trump, the highest card of the led suit wins. The winner leads next.</>,
+    art: <Row label="SPADES LED, ♦ IS TRUMP"><Face s="S" r={14} tag="led" /><Face s="S" r={9} tag="followed" /><Face s="D" r={8} tone="glow" tag="trump wins" /></Row> },
+  { title: "Ten tricks, then count", text: <>After 10 tricks each player compares tricks won with their target. Beat it and you earn <b>+</b> points, miss it and you lose them. Hit it exactly and nothing happens.</>,
+    art: <Row label="TARGET → WON"><span className="ht-pill">3 → 2 <b className="neg">-1</b></span><span className="ht-pill">2 → 2 <b>0</b></span><span className="ht-pill">5 → 6 <b className="pos">+1</b></span></Row> },
+  { title: "The card exchange", text: <>Each trick over target means one swap with someone who fell short. The over-performer <b>chooses a card to give</b> and <b>blindly takes</b> one face-down card from the under-performer's hand. With several players, everyone swaps with the short player.</>,
+    art: <div className="ht-swap"><div><span className="ht-label">OVER-PERFORMER</span><Face s="D" r={8} tone="glow" tag="you choose" /></div><span className="ht-arrow big">⇄</span><div><span className="ht-label">UNDER-PERFORMER</span><div className="ht-cards"><Back /><Back on /><Back /><Back /></div><u className="ht-cap">you pick blind</u></div></div> },
+  { title: "Rotate and repeat", text: <>New deal, targets rotate, exchanges happen, then trump is chosen again. The scoreboard tracks <b>rounds won</b> (beating your target by the most) and a <b>round-by-round log</b>, e.g. +2 / −1 / −1.</>,
+    art: <Row label="SCOREBOARD"><span className="ht-pill">Round 1: <b className="pos">+2</b> <b className="neg">-1</b> <b className="neg">-1</b></span></Row> },
+];
+const SETS = { satti: SATTI, "325": G325 } as const;
+
+export function HowToPlay({ open, onClose, game = "satti" }: { open: boolean; onClose: () => void; game?: "satti" | "325" }) {
   const [i, setI] = useState(0);
-  useEffect(() => { if (open) setI(0); }, [open]);
+  const [g, setG] = useState<"satti" | "325">(game);
+  const steps = SETS[g];
+  useEffect(() => { if (open) { setI(0); setG(game); } }, [open, game]);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); if (e.key === "ArrowRight") setI(v => Math.min(steps.length - 1, v + 1)); if (e.key === "ArrowLeft") setI(v => Math.max(0, v - 1)); };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
-  }, [open, onClose]);
-  const s = steps[i];
+  }, [open, onClose, steps]);
+  const s = steps[Math.min(i, steps.length - 1)];
   return <AnimatePresence>{open && <motion.div className="ht-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
     <motion.div className="ht-modal" role="dialog" aria-label="How to play" onClick={e => e.stopPropagation()} initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }}>
       <button className="ht-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+      <div className="ht-tabs">{(["satti", "325"] as const).map(k => <button key={k} className={g === k ? "on" : ""} onClick={() => { setG(k); setI(0); }}>{k === "satti" ? "Satti" : "3-2-5"}</button>)}</div>
       <div className="ht-step">STEP {i + 1} OF {steps.length}</div>
       <h2>{s.title}</h2>
       <AnimatePresence mode="wait"><motion.div key={i} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -14 }} transition={{ duration: 0.2 }}>

@@ -14,6 +14,7 @@ export type Player = {
   hand?: Card[];
   /** Calculated by PostgreSQL from the latest locked game state. */
   playableCards?: Card[];
+  bot?: "easy" | "medium" | "hard";
 };
 
 export type Announcement = {
@@ -35,6 +36,7 @@ export type GameState = {
   handsPlayed: number;
   totalHands: number;
   mustPlaySevenHearts: boolean;
+  dealId?: number;
 };
 
 export type Room = {
@@ -146,7 +148,7 @@ export function getThreeCardAnnouncements(
 }
 
 export function rankLabel(rank: number): string {
-  return rank === 1 ? "A" : rank === 11 ? "J" : rank === 12 ? "Q" : rank === 13 ? "K" : String(rank);
+  return rank === 1 || rank === 14 ? "A" : rank === 11 ? "J" : rank === 12 ? "Q" : rank === 13 ? "K" : String(rank);
 }
 
 export function cardScore(rank: number): number {
