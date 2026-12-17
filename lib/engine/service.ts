@@ -48,7 +48,7 @@ function botMove(s: PState, a: number, diff: Diff, rev: number, rng: Rng): strin
     if (d.phase === "gameOver") s.status = "finished"; return e;
   }
   const d = s.data as G325, m = g325Bot(d, a, diff, rng);
-  return m.type === "trump" ? g325Trump(d, a, m.suit) : m.type === "give" ? g325Give(d, a, m.card, m.index) : g325Play(d, a, m.card);
+  return m.type === "trump" ? g325Trump(d, a, m.suit) : m.type === "give" ? g325Give(d, a, m.card, m.index, rng) : g325Play(d, a, m.card);
 }
 
 export async function handle(deps: Deps, body: unknown): Promise<Reply> {
@@ -72,7 +72,8 @@ export async function handle(deps: Deps, body: unknown): Promise<Reply> {
       const err = fn(s, row, s.seats.findIndex(x => x.id === pid));
       if (err) return fail(400, err);
       const a = actorOf(s), human = a !== null && !s.seats[a].bot;
-      const grace = (row.state.data as { dealId?: number } | null)?.dealId !== (s.data as { dealId?: number } | null)?.dealId ? 4000 : 0; // let the deal animation finish
+      const dd = (x: PState) => x.data as { dealId?: number; voided?: unknown[] } | null;
+      const grace = dd(row.state)?.dealId !== dd(s)?.dealId ? 4000 + 5500 * (dd(s)?.voided?.length ?? 0) : 0; // let the deal (and any re-deal popups) finish
       s.deadline = s.timer && human ? Date.now() + s.timer * 1000 + grace : null;
       const next = await deps.store.update(row.id, row.version, s);
       if (!next) { if (b.expectedVersion !== undefined) return fail(409, "The table just changed."); continue; }
@@ -140,7 +141,7 @@ export async function handle(deps: Deps, body: unknown): Promise<Reply> {
     case "trump": return mutate(b.roomId, (s, _r, i) => act(s, i, d => (s.kind === "325" ? g325Trump(d, i, b.suit as Suit) : "Not available.")));
     case "give": {
       const c = card(b.card); if (!c) return fail(400, "Invalid card.");
-      return mutate(b.roomId, (s, _r, i) => act(s, i, d => (s.kind === "325" ? g325Give(d, i, c, Number(b.index)) : "Not available.")));
+      return mutate(b.roomId, (s, _r, i) => act(s, i, d => (s.kind === "325" ? g325Give(d, i, c, Number(b.index), rng) : "Not available.")));
     }
     case "bot": // host's browser paces the bots; the server decides the move
       return mutate(b.roomId, s => {

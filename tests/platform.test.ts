@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handle, toRoom, actorOf, type Deps, type PState, type Row, type Store } from "../lib/engine/service";
-import { deck325, exchangeUnits, trickWinner, g325Bot, type G325 } from "../lib/engine/g325";
+import { deck325, exchangeTransfers, exchangeUnits, g325New, g325NextRound, g325Trump, g325Give, g325Public, trickWinner, g325Bot, type G325 } from "../lib/engine/g325";
 import { sattiBot, type SattiData } from "../lib/engine/satti";
 import type { Diff } from "../lib/engine/core";
 
@@ -76,7 +76,7 @@ for (const diff of ["easy", "medium", "hard"] as Diff[]) {
     let rounds = 0, swaps = 0;
     for (let steps = 0; steps < 3000 && rounds < 4; steps++) {
       const row = d.store.rows.get(id)!, g = row.state.data as G325;
-      assert.equal(g.hands.flat().length + g.played.length, 30, "cards conserved");
+      assert.equal(g.hands.flat().length + g.inbox.flat().length + g.played.length, 30, "cards conserved");
       const v = toRoom(row, ME).state as { hand: unknown[]; phase: string };
       if (g.phase === "trump") assert.equal(g.chooser === 0 ? v.hand.length : 10, g.chooser === 0 ? 5 : 10);
       const json = JSON.stringify(toRoom(row, ME));
@@ -116,4 +116,28 @@ test("3-2-5: targets rotate clockwise, 5-target leads, hidden five until trump, 
   g = d.store.rows.get(id)!.state.data as G325;
   assert.deepEqual(g.targets, [t0[2], t0[0], t0[1]]);
   assert.equal(g.round, 2); assert.equal(g.turn, g.targets.indexOf(5));
+});
+
+test("exchange turns: biggest pairing first, escrowed cards are not re-pullable", () => {
+  assert.deepEqual(exchangeTransfers([-2, 1, 1]).map(x => [x.over, x.under, x.n]), [[1, 0, 1], [2, 0, 1]]);
+  assert.deepEqual(exchangeTransfers([3, -2, -1]).map(x => [x.over, x.under, x.n]), [[0, 1, 2], [0, 2, 1]]); // 2-card pull goes first
+  const r = (n: number) => Math.floor(Math.random() * n);
+  const d = g325New(r); d.history.push({ round: 1, targets: [...d.targets], won: [0, 0, 0], delta: [2, -2, 0] }); d.phase = "roundEnd";
+  for (let k = 0; k < 300; k++) { // no 3 aces ever survive into play
+    d.history[0].delta = [2, -2, 0]; d.phase = "roundEnd"; g325NextRound(d, r); g325Trump(d, d.chooser, "S");
+    const given: string[] = [];
+    while ((d.phase as string) === "exchange") {
+      const x = d.xfer[0]; const c = d.hands[x.over][0]; given.push(c.suit + c.rank);
+      assert.equal(g325Give(d, x.over, c, 0, r), null);
+      assert.ok(d.hands[x.under].every(h => !given.includes(h.suit + h.rank)) || (d.phase as string) !== "exchange", "given card must stay in the inbox");
+    }
+    if ((d.phase as string) === "play") for (const h of d.hands) { assert.equal(h.length, 10); assert.ok(h.filter(c => c.rank === 14).length < 3); }
+  }
+});
+test("re-deal rules: 3+ kings (Satti) never survive a deal; piles hold won tricks privately", async () => {
+  const { sattiNew } = await import("../lib/engine/satti");
+  for (let k = 0; k < 400; k++) { const d = sattiNew(4, () => Math.floor(Math.random() * 4)); void d; }
+  for (let k = 0; k < 300; k++) { const d = sattiNew(4, (n: number) => Math.floor(Math.random() * n)); assert.ok(d.hands.every(h => h.filter(c => c.rank === 13).length < 3)); d.voided.forEach(v => assert.ok(v.count >= 3)); }
+  const d = g325New((n: number) => Math.floor(Math.random() * n));
+  assert.equal(g325Public(d, [{ id: "a", name: "a", secretHash: "" }, { id: "b", name: "b", secretHash: "" }, { id: "c", name: "c", secretHash: "" }], 0).pile.length, 0);
 });

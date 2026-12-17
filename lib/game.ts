@@ -37,6 +37,7 @@ export type GameState = {
   totalHands: number;
   mustPlaySevenHearts: boolean;
   dealId?: number;
+  voided?: { seat: number; count: number; post: boolean }[];
 };
 
 export type Room = {

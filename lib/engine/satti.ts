@@ -1,24 +1,30 @@
 import { calculateClear, cardScore, isLegalCard, SUITS, type Announcement, type Board, type Card, type GameState } from "../game";
-import { shuffle, type Diff, type Rng, type Seat } from "./core";
+import { shuffle, type Diff, type Rng, type Seat, type Voided } from "./core";
 
 export type SattiData = {
   phase: "playing" | "handOver" | "gameOver";
   hands: Card[][]; board: Board; turn: number; scores: number[];
   winner: string | null; lastMove: { playerId: string; card: Card } | null;
   activity: Announcement[]; announced: Record<string, number>;
-  handsPlayed: number; totalHands: number; mustSeven: boolean; dealId: number; seq: number;
+  handsPlayed: number; totalHands: number; mustSeven: boolean; dealId: number; seq: number; voided: Voided[];
 };
 const emptyBoard = (): Board => ({ S: [], H: [], D: [], C: [] });
 const same = (a: Card, b: Card) => a.suit === b.suit && a.rank === b.rank;
 
 function deal(d: SattiData, n: number, rng: Rng) {
-  const deck = shuffle(SUITS.flatMap(suit => Array.from({ length: 13 }, (_, k) => ({ suit, rank: k + 1 }))), rng);
-  d.hands = Array.from({ length: n }, (_, i) => deck.filter((_, k) => k % n === i));
+  d.voided = [];
+  for (;;) { // a hand with 3 or more kings voids the deal: shuffle and deal again
+    const deck = shuffle(SUITS.flatMap(suit => Array.from({ length: 13 }, (_, k) => ({ suit, rank: k + 1 }))), rng);
+    d.hands = Array.from({ length: n }, (_, i) => deck.filter((_, k) => k % n === i));
+    const seat = d.hands.findIndex(h => h.filter(c => c.rank === 13).length >= 3);
+    if (seat < 0) break;
+    d.voided.push({ seat, count: d.hands[seat].filter(c => c.rank === 13).length, post: false });
+  }
   d.board = emptyBoard(); d.mustSeven = true; d.winner = null; d.lastMove = null; d.announced = {}; d.phase = "playing"; d.dealId++;
   d.turn = Math.max(0, d.hands.findIndex(h => h.some(c => c.suit === "H" && c.rank === 7)));
 }
 export function sattiNew(n: number, rng: Rng): SattiData {
-  const d: SattiData = { phase: "playing", hands: [], board: emptyBoard(), turn: 0, scores: Array(n).fill(0), winner: null, lastMove: null, activity: [], announced: {}, handsPlayed: 0, totalHands: n, mustSeven: true, dealId: 0, seq: 0 };
+  const d: SattiData = { phase: "playing", hands: [], board: emptyBoard(), turn: 0, scores: Array(n).fill(0), winner: null, lastMove: null, activity: [], announced: {}, handsPlayed: 0, totalHands: n, mustSeven: true, dealId: 0, seq: 0, voided: [] };
   deal(d, n, rng); return d;
 }
 export const sattiLegal = (d: SattiData, i: number): Card[] =>
@@ -93,6 +99,6 @@ export function sattiPublic(d: SattiData, seats: Seat[], me: number): GameState 
       clear: playing ? calculateClear(d.hands[i], d.board) : 0,
       ...(i === me ? { hand: d.hands[i], playableCards: playing ? sattiLegal(d, i) : [] } : {}) })),
     board: d.board, turn: d.turn, status: playing ? "playing" : "finished", winner: d.winner, lastMove: d.lastMove,
-    activity: d.activity, handsPlayed: d.handsPlayed, totalHands: d.totalHands, mustPlaySevenHearts: d.mustSeven, dealId: d.dealId,
+    activity: d.activity, handsPlayed: d.handsPlayed, totalHands: d.totalHands, mustPlaySevenHearts: d.mustSeven, dealId: d.dealId, voided: d.voided,
   };
 }

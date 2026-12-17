@@ -18,9 +18,9 @@ function game325(diffs: Diff[], rounds: number) {
   const d: G325 = g325New(rng);
   while (d.history.length < rounds) {
     if (d.phase === "roundEnd") { g325NextRound(d, rng); continue; }
-    const a = d.phase === "trump" ? d.chooser : d.phase === "exchange" ? d.units[0].over : d.turn;
+    const a = d.phase === "trump" ? d.chooser : d.phase === "exchange" ? d.xfer[0].over : d.turn;
     const m = g325Bot(d, a, diffs[a], rng);
-    const e = m.type === "trump" ? g325Trump(d, a, m.suit) : m.type === "give" ? g325Give(d, a, m.card, m.index) : g325Play(d, a, m.card);
+    const e = m.type === "trump" ? g325Trump(d, a, m.suit) : m.type === "give" ? g325Give(d, a, m.card, m.index, rng) : g325Play(d, a, m.card);
     if (e) throw new Error(e);
   }
   return d.net;

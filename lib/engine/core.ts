@@ -9,3 +9,6 @@ export function shuffle<T>(a: T[], rng: Rng): T[] {
   for (let i = r.length - 1; i > 0; i--) { const j = rng(i + 1); [r[i], r[j]] = [r[j], r[i]]; }
   return r;
 }
+
+/** A deal that was thrown away (3+ kings in Satti, 3+ aces in 3-2-5). `post` = found after the 3-2-5 exchange, so the clients saw that deal already. */
+export type Voided = { seat: number; count: number; post: boolean };

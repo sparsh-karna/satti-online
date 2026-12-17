@@ -67,6 +67,7 @@ export default function Home() {
   const [hover, setHover] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Announcement[]>([]);
   const [dealK, setDealK] = useState<number | null>(null);
+  const [popup, setPopup] = useState<{ name: string; count: number; what: string } | null>(null);
   const [left, setLeft] = useState<number | null>(null);
   const noticeSeen = useRef<{ room: string; id: string | null } | null>(null);
   const revisionRef = useRef(0);
@@ -123,9 +124,20 @@ export default function Home() {
     if (!dealSeen.current || dealSeen.current.room !== room.id) { dealSeen.current = { room: room.id, id: dealId }; return; }
     if (dealId === undefined || dealSeen.current.id === dealId) return;
     dealSeen.current.id = dealId;
-    const total = room.game === "satti" ? 52 : 30, step = room.game === "satti" ? 60 : 90; let k = 0; setDealK(0);
-    const iv = window.setInterval(() => { k++; setDealK(Math.min(k, total)); if (soundRef.current) tick(); if (k >= total) { window.clearInterval(iv); window.setTimeout(() => setDealK(null), 400); } }, step);
-    return () => window.clearInterval(iv);
+    const total = room.game === "satti" ? 52 : 30, step = room.game === "satti" ? 60 : 90, what = room.game === "satti" ? "kings" : "aces";
+    const voided = (room.state as { voided?: { seat: number; count: number; post: boolean }[] }).voided ?? [], names = room.seats.map(x => x.name);
+    let dead = false; const sleep = (ms: number) => new Promise<void>(r => window.setTimeout(r, ms));
+    const pass = async () => { for (let k = 0; k <= total && !dead; k++) { setDealK(k); if (k && soundRef.current) tick(); await sleep(step); } await sleep(400); };
+    (async () => { // dealt one card at a time; a voided deal (3+ kings / aces) is dealt, called out in a popup, then dealt again
+      for (const v of voided) {
+        if (v.post) setDealK(total); else await pass();
+        if (dead) return;
+        setPopup({ name: names[v.seat] ?? "A player", count: v.count, what }); await sleep(3300); setPopup(null);
+        if (dead) return;
+      }
+      await pass(); if (!dead) setDealK(null);
+    })();
+    return () => { dead = true; setPopup(null); };
   }, [dealId, room?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The host's browser paces the bots (about one move a second); the server decides every move.
@@ -187,7 +199,13 @@ export default function Home() {
   const ordered = myIndex < 0 ? players : [...players.slice(myIndex), ...players.slice(0, myIndex)];
   const log = [...(sr?.activity ?? [])].reverse().slice(0, 4);
   const meIdx325 = t ? t.players.findIndex(p => p.id === identity.id) : -1;
-  const dealFx = dealK !== null && room ? <DealFx k={dealK} n={room.seats.length} me={isSatti ? myIndex : meIdx325} /> : null;
+  const dealFx = dealK !== null && room ? <>
+    <DealFx k={dealK} n={room.seats.length} me={isSatti ? myIndex : meIdx325} />
+    <AnimatePresence>{popup && <motion.div key="rd" className="redeal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.div className="redeal-modal" initial={{ scale: 0.85, y: 12 }} animate={{ scale: 1, y: 0 }}>
+        <div className="rd-cards">{Array.from({ length: popup.count }, (_, k) => <motion.span key={k} className="rd-card" initial={{ rotate: -20, y: -20, opacity: 0 }} animate={{ rotate: (k - (popup.count - 1) / 2) * 8, y: 0, opacity: 1 }} transition={{ delay: 0.15 * k }}>{popup.what === "kings" ? "K" : "A"}</motion.span>)}</div>
+        <h3>{popup.name} has {popup.count} {popup.what}</h3><p>THE CARDS WILL BE RE-DEALT</p>
+      </motion.div></motion.div>}</AnimatePresence></> : null;
 
   async function createRoom() {
     if (!name.trim()) return setError("Enter your name first.");

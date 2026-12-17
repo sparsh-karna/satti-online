@@ -26,12 +26,12 @@ export function ClearCount({ value }: { value: number }) {
 }
 
 /** One seat on the rim of the oval. Position comes from CSS vars so media queries can reshape the ellipse. */
-export function Seat({ p, i, n, me, active, host, showScore, tag, noClear, badge }: { p: Player; i: number; n: number; me: boolean; active: boolean; host: boolean; showScore: boolean; tag?: string; noClear?: boolean; badge?: number }) {
+export function Seat({ p, i, n, me, active, host, showScore, tag, noClear, badge, extra }: { p: Player; i: number; n: number; me: boolean; active: boolean; host: boolean; showScore: boolean; tag?: string; noClear?: boolean; badge?: number; extra?: React.ReactNode }) {
   const a = Math.PI / 2 + (i * 2 * Math.PI) / n; // seat 0 (you) at the bottom, turn order runs clockwise
   const backs = me ? 0 : p.cardsLeft; // one face-down card per card actually held
   const spacing = Math.min(10, 84 / Math.max(backs, 1));
   const spread = Math.min(70, backs * 5);
-  return <div className={`pn-seat ${active ? "active" : ""} ${me ? "me" : ""}`} style={{ "--c": Math.cos(a), "--s": Math.sin(a) } as React.CSSProperties}>
+  return <div data-seat={p.id} className={`pn-seat ${active ? "active" : ""} ${me ? "me" : ""}`} style={{ "--c": Math.cos(a), "--s": Math.sin(a) } as React.CSSProperties}>
     <div className="pn-backs" aria-hidden><AnimatePresence initial={false}>{Array.from({ length: backs }, (_, k) =>
       <motion.i key={k} initial={{ opacity: 0, y: 10 }} exit={{ opacity: 0, y: 24, scale: 0.6 }} transition={{ duration: 0.28, ease }}
         animate={{ opacity: 1, y: 0, x: (k - (backs - 1) / 2) * spacing, rotate: backs === 1 ? 0 : -spread / 2 + (k * spread) / (backs - 1) }} />)}</AnimatePresence></div>
@@ -43,6 +43,7 @@ export function Seat({ p, i, n, me, active, host, showScore, tag, noClear, badge
       {tag && <span className="pn-tag">{tag}</span>}
       {!noClear && p.cardsLeft > 0 && p.cardsLeft <= 3 && <span className="pn-clear low">CLEAR <ClearCount value={p.clear} /></span>}
     </div>
+    {extra && <div className={`pn-extra ${Math.cos(a) > 0.2 ? "l" : "r"}`}>{extra}</div>}
   </div>;
 }
 
