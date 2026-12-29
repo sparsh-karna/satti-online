@@ -54,13 +54,31 @@ const G325: Step[] = [
   { title: "Rotate and repeat", text: <>New deal, targets rotate, exchanges happen, then trump is chosen again. The scoreboard tracks <b>rounds won</b> (beating your target by the most) and a <b>round-by-round log</b>, e.g. +2 / −1 / −1.</>,
     art: <Row label="SCOREBOARD"><span className="ht-pill">Round 1: <b className="pos">+2</b> <b className="neg">-1</b> <b className="neg">-1</b></span></Row> },
 ];
-const SETS = { satti: SATTI, "325": G325 } as const;
+const POKER: Step[] = [
+  { title: "The goal", text: <>Win chips. Everyone starts with the same stack. Each hand you make the <b>best five-card hand</b> from your cards plus the five shared <b>board</b> cards — or make everyone else fold. The last player with chips wins the game.</>,
+    art: <><Row label="YOUR CARDS"><Face s="S" r={1} tone="glow" /><Face s="H" r={13} tone="glow" /></Row><Row label="THE BOARD"><Face s="D" r={1} /><Face s="C" r={13} /><Face s="H" r={4} /><Face s="S" r={9} tone="dim" /><Face s="D" r={2} tone="dim" /></Row></> },
+  { title: "Dealer, small & big blind", text: <>The <b>D</b> chip marks the dealer and moves one seat clockwise each hand. The next two players post forced bets: the <b>small blind</b> and the <b>big blind</b>. That creates a pot to fight for.</>,
+    art: <Row label="POSTED"><span className="ht-pill">D dealer</span><span className="ht-pill">SB 10</span><span className="ht-pill">BB 20</span></Row> },
+  { title: "Your options", text: <><b>Fold</b> to give up the hand. <b>Check</b> if nobody has bet. <b>Call</b> to match the bet. <b>Bet / Raise</b> to put in more — use the slider or the ¼, ½, ¾ and full-pot buttons. <b>All-in</b> puts in every chip you have.</>,
+    art: <Row><span className="ht-pill">FOLD</span><span className="ht-pill">CHECK / CALL</span><span className="ht-pill">RAISE ▸ slider</span></Row> },
+  { title: "Flop, turn, river", text: <>There are four betting rounds: <b>pre-flop</b>, then after the <b>flop</b> (3 cards), the <b>turn</b> (1 card) and the <b>river</b> (1 card). Whoever is left after the last round shows their cards at the <b>showdown</b>.</>,
+    art: <Row><Face s="D" r={1} /><Face s="C" r={13} /><Face s="H" r={4} /><Arrow t="turn" /><Face s="S" r={9} /><Arrow t="river" /><Face s="D" r={2} /></Row> },
+  { title: "Hand ranks", text: <>Highest to lowest: straight flush, four of a kind, full house, flush, straight, three of a kind, two pair, pair, high card. Equal hands split the pot. All-in players can only win the part of the pot they covered (side pots are handled for you).</>,
+    art: <Row label="FULL HOUSE"><Face s="S" r={13} tone="glow" /><Face s="H" r={13} tone="glow" /><Face s="D" r={13} tone="glow" /><Face s="C" r={2} tone="glow" /><Face s="D" r={2} tone="glow" /></Row> },
+  { title: "Pineapple", text: <>Same as Hold'em, but you are dealt <b>three</b> cards. Before the betting starts every player must <b>discard one</b>, then you play on with the two you kept.</>,
+    art: <Row label="DISCARD ONE"><Face s="S" r={1} /><Face s="H" r={1} /><Face s="C" r={7} tone="dim" tag="discard" /><Arrow /><Face s="S" r={1} tone="glow" /><Face s="H" r={1} tone="glow" /></Row> },
+  { title: "Fruit", text: <>You get <b>six</b> cards, split into <b>three fixed pairs</b> before betting. After the <b>flop</b> discard one pair, after the <b>turn</b> discard another. You play the last pair on the river. Pairs can never be swapped around.</>,
+    art: <Row label="6 → 4 → 2 CARDS"><Face s="S" r={1} /><Face s="H" r={1} /><Face s="D" r={13} /><Face s="C" r={13} tone="dim" /><Face s="S" r={7} tone="dim" /><Face s="S" r={8} tone="dim" /></Row> },
+];
+const SETS = { satti: SATTI, "325": G325, poker: POKER } as const;
+type Tab = keyof typeof SETS;
+const tabOf = (k: string): Tab => (k === "satti" || k === "325" ? k : "poker");
 
-export function HowToPlay({ open, onClose, game = "satti" }: { open: boolean; onClose: () => void; game?: "satti" | "325" }) {
+export function HowToPlay({ open, onClose, game = "satti" }: { open: boolean; onClose: () => void; game?: string }) {
   const [i, setI] = useState(0);
-  const [g, setG] = useState<"satti" | "325">(game);
+  const [g, setG] = useState<Tab>(tabOf(game));
   const steps = SETS[g];
-  useEffect(() => { if (open) { setI(0); setG(game); } }, [open, game]);
+  useEffect(() => { if (open) { setI(0); setG(tabOf(game)); } }, [open, game]);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); if (e.key === "ArrowRight") setI(v => Math.min(steps.length - 1, v + 1)); if (e.key === "ArrowLeft") setI(v => Math.max(0, v - 1)); };
@@ -70,7 +88,7 @@ export function HowToPlay({ open, onClose, game = "satti" }: { open: boolean; on
   return <AnimatePresence>{open && <motion.div className="ht-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
     <motion.div className="ht-modal" role="dialog" aria-label="How to play" onClick={e => e.stopPropagation()} initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }}>
       <button className="ht-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
-      <div className="ht-tabs">{(["satti", "325"] as const).map(k => <button key={k} className={g === k ? "on" : ""} onClick={() => { setG(k); setI(0); }}>{k === "satti" ? "Satti" : "3-2-5"}</button>)}</div>
+      <div className="ht-tabs">{(["satti", "325", "poker"] as const).map(k => <button key={k} className={g === k ? "on" : ""} onClick={() => { setG(k); setI(0); }}>{k === "satti" ? "Satti" : k === "325" ? "3-2-5" : "Poker"}</button>)}</div>
       <div className="ht-step">STEP {i + 1} OF {steps.length}</div>
       <h2>{s.title}</h2>
       <AnimatePresence mode="wait"><motion.div key={i} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -14 }} transition={{ duration: 0.2 }}>

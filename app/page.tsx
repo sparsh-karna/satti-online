@@ -127,7 +127,7 @@ export default function Home() {
     if (!room) { dealSeen.current = null; setDealK(null); return; }
     if (!dealSeen.current || dealSeen.current.room !== room.id) { dealSeen.current = { room: room.id, id: dealId }; return; }
     if (dealId === undefined || dealSeen.current.id === dealId) return;
-    const prevDeal = dealSeen.current.id; dealSeen.current.id = dealId; let done = false;
+    dealSeen.current.id = dealId;
     const pokerGame = isPoker(room.game), total = pokerGame ? ((room.state as PokerState | null)?.dealOrder.length ?? 0) * ((room.state as PokerState | null)?.per ?? 2) : room.game === "satti" ? 52 : 30;
     const step = pokerGame ? 45 : room.game === "satti" ? 60 : 90, what = room.game === "satti" ? "kings" : "aces";
     const voided = (room.state as { voided?: { seat: number; count: number; post: boolean }[] }).voided ?? [], names = room.seats.map(x => x.name);
@@ -140,17 +140,17 @@ export default function Home() {
         setPopup({ name: names[v.seat] ?? "A player", count: v.count, what }); await sleep(3300); setPopup(null);
         if (dead) return;
       }
-      await pass(); if (!dead) { done = true; setDealK(null); }
+      await pass(); if (!dead) setDealK(null);
     })();
-    return () => { dead = true; setPopup(null); if (!done && dealSeen.current) dealSeen.current.id = prevDeal; }; // an interrupted animation (e.g. React dev double-effect) restarts instead of leaving the table stuck "dealing"
+    return () => { dead = true; setPopup(null); };
   }, [dealId, room?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The host's browser paces the bots (about one move a second); the server decides every move.
   useEffect(() => {
-    if (!room || !room.botTurn || dealing) return;
-    const id = window.setTimeout(() => { void api("bot", { ...creds, roomId: room.id, expectedVersion: room.revision }).then(d => d.room && accept(d.room)).catch(() => {}); }, (room.game === "325" ? 1100 : isPoker(room.game) ? 1000 : 900) + (isHost ? 0 : 1500 + Math.random() * 1000)); // the host paces bots; anyone else steps in if the host's tab is asleep
+    if (!room || !isHost || !room.botTurn || dealing) return;
+    const id = window.setTimeout(() => { void api("bot", { ...creds, roomId: room.id, expectedVersion: room.revision }).then(d => d.room && accept(d.room)).catch(() => {}); }, room.game === "325" ? 1100 : isPoker(room.game) ? 1000 : 900);
     return () => window.clearTimeout(id);
-  }, [room?.revision, room?.botTurn, room?.id, isHost, dealing, creds, accept]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [room, isHost, dealing, creds, accept]);
 
   // Turn timer. The server owns the deadline; any seated player reports an expired clock and the server auto-plays.
   useEffect(() => {

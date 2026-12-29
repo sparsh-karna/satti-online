@@ -10,6 +10,7 @@ Next.js 15 + Supabase. Game logic runs server-side in `/api/game` (`lib/engine/*
 3. `git push` → Vercel deploys.
 
 ## Features
+Games: Satti, 3-2-5, Texas Hold'em, Pineapple, Fruit (poker tables seat 2-8; Fruit 2-7; host picks blinds and buy-in in the lobby).
 Bots (easy/medium/hard) in any game, optional turn timer (host sets it in the lobby; on timeout the server auto-plays), dealing animation, scoreboard, how-to guides.
 
 ## Dev
