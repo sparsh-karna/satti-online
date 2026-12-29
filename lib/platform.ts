@@ -4,7 +4,7 @@ export type { Diff };
 export type State325 = ReturnType<typeof import("./engine/g325").g325Public>;
 export type PokerState = ReturnType<typeof import("./engine/poker").pokerPublic>;
 export type PRoom = {
-  id: string; code: string; host_id: string; game: Kind; cfg: { sb: number; bb: number; stack: number }; status: "waiting" | "playing" | "finished";
+  id: string; code: string; host_id: string; game: Kind; cfg: { sb: number; bb: number; stack: number; cur?: string }; status: "waiting" | "playing" | "finished";
   revision: number; seats: { id: string; name: string; bot?: Diff }[]; botTurn: boolean; timer: number; deadline: number | null; serverNow: number; notice: { id: string; text: string } | null; state: GameState | State325 | PokerState | null;
 };
 export const GAMES = {

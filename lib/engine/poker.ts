@@ -2,10 +2,11 @@ import { SUITS, type Card } from "../game";
 import { shuffle, type Diff, type Rng } from "./core";
 
 export type Variant = "holdem" | "pineapple" | "fruit";
-export type PokerCfg = { sb: number; bb: number; stack: number };
+export type PokerCfg = { sb: number; bb: number; stack: number; cur?: string };
+export const CURRENCIES = ["$", "₹", "€", "£", ""];
 export const BLINDS: [number, number][] = [[5, 10], [10, 20], [25, 50], [50, 100], [100, 200]];
 export const STACKS = [500, 1000, 2000, 5000, 10000];
-export const DEFAULT_CFG: PokerCfg = { sb: 10, bb: 20, stack: 2000 };
+export const DEFAULT_CFG: PokerCfg = { sb: 10, bb: 20, stack: 2000, cur: "$" };
 const PER: Record<Variant, number> = { holdem: 2, pineapple: 3, fruit: 6 };
 
 /* ───────────── hand evaluation (ace = 14) ───────────── */

@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { SUITS, type Card, type Suit } from "../game";
 import { BOT_NAMES, isPoker, MAX_SEATS, type Diff, type Kind, type Rng, type Seat } from "./core";
-import { BLINDS, DEFAULT_CFG, pokerAct, pokerActor, pokerBotAct, pokerDiscard, pokerNew, pokerNext, pokerPair, pokerPublic, pokerTimeout, STACKS, type PokerCfg, type PokerData, type Variant } from "./poker";
+import { BLINDS, CURRENCIES, DEFAULT_CFG, pokerAct, pokerActor, pokerBotAct, pokerDiscard, pokerNew, pokerNext, pokerPair, pokerPublic, pokerTimeout, STACKS, type PokerCfg, type PokerData, type Variant } from "./poker";
 import { g325Actor, g325Bot, g325Give, g325New, g325NextRound, g325Play, g325Public, g325Trump, type G325 } from "./g325";
 import { sattiActor, sattiBot, sattiNew, sattiNext, sattiPass, sattiPlay, sattiPublic, type SattiData } from "./satti";
 
@@ -71,7 +71,7 @@ export async function handle(deps: Deps, body: unknown): Promise<Reply> {
       const row = typeof roomId === "string" && UUID.test(roomId) ? await deps.store.getById(roomId) : null;
       if (!row) return fail(404, "Room not found.");
       if (!authed(row)) return fail(403, "You are not seated at this table.");
-      if ((hostOnly || bot) && row.state.hostId !== pid) return fail(403, "Only the host can do that.");
+      if (hostOnly && row.state.hostId !== pid) return fail(403, "Only the host can do that.");
       if (b.expectedVersion !== undefined && b.expectedVersion !== row.version) return fail(409, "The table just changed.");
       const s: PState = structuredClone(row.state);
       const err = fn(s, row, s.seats.findIndex(x => x.id === pid));
@@ -156,13 +156,15 @@ export async function handle(deps: Deps, body: unknown): Promise<Reply> {
         const bl = BLINDS[Number(b.blinds)], st = Number(b.stack);
         if (lobby(s) || !isPoker(s.kind)) return lobby(s) ?? "Not a poker table.";
         if (!bl || !STACKS.includes(st)) return "Invalid table settings.";
-        s.cfg = { sb: bl[0], bb: bl[1], stack: st }; return null;
+        const cur = b.cur === undefined ? (s.cfg?.cur ?? "$") : String(b.cur);
+        if (!CURRENCIES.includes(cur)) return "Invalid currency.";
+        s.cfg = { sb: bl[0], bb: bl[1], stack: st, cur }; return null;
       }, true);
     case "bot": // host's browser paces the bots; the server decides the move
       return mutate(b.roomId, s => {
         const a = actorOf(s), seat = a === null ? undefined : s.seats[a];
         return a === null || !seat?.bot ? "It is not a bot's turn." : botMove(s, a, seat.bot, 0, rng);
-      }, false, true);
+      }, false, true); // any seated human may nudge a bot (the host normally does); the server checks it really is a bot's turn, and the compare-and-swap stops double moves
     case "setTimer":
       return mutate(b.roomId, s => lobby(s) ?? ([0, 10, 15, 20, 30, 45, 60, 90].includes(Number(b.timer)) ? (s.timer = Number(b.timer), null) : "Invalid timer."), true);
     case "timeout": // any seated player may report an expired clock; the server checks the deadline itself

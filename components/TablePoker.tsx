@@ -6,7 +6,8 @@ import { rankLabel, type Announcement, type Card } from "@/lib/game";
 import type { PRoom, PokerState } from "@/lib/platform";
 import { SYMBOL, Toasts } from "@/components/Table";
 
-const $ = (n: number) => `$${n.toLocaleString("en-US")}`;
+let CUR = "$"; // currency symbol for this table ("" = plain chips)
+const $ = (n: number) => `${CUR}${n.toLocaleString("en-US")}`;
 const red = (s: string) => s === "H" || s === "D";
 const ck = (c: Card) => c.suit + c.rank;
 type P = PokerState["players"][number];
@@ -31,11 +32,10 @@ function Seat({ p, i, n, me, st, shownCards, dealer, sb, bb, active, host }: { p
     <div className="pk-avatar">{p.name.slice(0, 1).toUpperCase()}{host && <Crown size={11} className="pn-crown" />}{dealer && <b className="pk-dealer" title="Dealer">D</b>}</div>
     <div className="pk-plate"><b>{p.name}{me ? " (you)" : ""}</b>{p.bot && <span className="pn-bot">BOT · {p.bot.toUpperCase()}</span>}
       <strong>{p.out ? "BUSTED" : $(p.stack)}</strong>
-      <span className="pk-tags">{sb && <u>SB</u>}{bb && <u>BB</u>}{p.allIn && <u className="all">ALL-IN</u>}{p.folded && <u className="fold">FOLD</u>}{p.pending && <u className="wait">PICKING…</u>}</span>
+      <span className="pk-tags">{sb && <u>SB</u>}{bb && <u>BB</u>}{p.allIn && <u className="all">ALL-IN</u>}{p.folded && <u className="fold">FOLD</u>}{p.pending && <u className="wait">PICKING…</u>}{p.act === "CHECK" && <u>CHECK</u>}</span>
       {p.hand && !p.folded && <em className="pk-hand">{p.hand}</em>}</div>
     {win && <motion.span className="pk-won" initial={{ opacity: 0, y: 8, scale: 0.7 }} animate={{ opacity: 1, y: 0, scale: 1 }}>+{$(p.won)}</motion.span>}
-    {p.bet > 0 && <motion.div className="pk-bet" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}><Chips amount={p.bet} bb={st.cfg.bb} /></motion.div>}
-    {p.act && p.bet === 0 && !p.folded && <span className="pk-act">{p.act}</span>}
+    {p.bet > 0 && <motion.div className={`pk-bet ${Math.cos(a) > 0.2 ? "l" : "r"}`} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}><Chips amount={p.bet} bb={st.cfg.bb} /></motion.div>}
   </div>;
 }
 
@@ -79,7 +79,7 @@ function PairPicker({ cards, busy, onDone }: { cards: Card[]; busy: boolean; onD
 
 export function TablePoker(p: { room: PRoom; st: PokerState; meId: string; busy: boolean; dealing: boolean; dealK: number | null; dealFx: React.ReactNode; clock: React.ReactNode; toasts: Announcement[];
   isHost: boolean; error: string; onAct: (action: string, extra?: Record<string, unknown>) => void; onLeave: () => void; }) {
-  const { st, meId } = p, n = st.players.length, meIdx = st.players.findIndex(x => x.id === meId), mine = st.mine;
+  const { st, meId } = p; CUR = st.cfg.cur ?? "$"; const n = st.players.length, meIdx = st.players.findIndex(x => x.id === meId), mine = st.mine;
   const order = useMemo(() => (meIdx < 0 ? st.players.map((_, i) => i) : [...st.players.keys()].map(i => (i + meIdx) % n)), [st.players, meIdx, n]);
   const [sel, setSel] = useState<number | null>(null);
   useEffect(() => setSel(null), [st.phase, st.street, st.handNo]);

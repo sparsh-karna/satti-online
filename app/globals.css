@@ -447,3 +447,7 @@
   .pk-bet{transform:translate(calc(-50% - var(--c) * 60px),calc(-50% - var(--s) * 78px))}.pk-act{display:none}.pk-presets{grid-template-columns:repeat(3,1fr)}.pc.sm{--pw:20px}.chip-col{width:12px}.chip-col b{width:12px;height:5px}.pk-hand,.pk-hand .pc{--pw:60px}.pk-pairgrp .pc{--pw:50px}}
 .pk-slot{margin-top:30px}
 @media(max-width:700px){.game-head{flex-wrap:wrap;gap:8px 12px;justify-content:center}.room-meta{flex-wrap:wrap;justify-content:center}.pk-bet{transform:translate(calc(-50% - var(--c) * 86px),calc(-50% - var(--s) * 78px))}.pk-slot{margin-top:22px}}
+
+/* bet chips sit beside the name plate, never on top of it */
+.pk-bet{left:auto;top:62%;transform:translateY(-50%)!important;white-space:nowrap}.pk-bet.r{left:calc(50% + 62px)}.pk-bet.l{right:calc(50% + 62px)}
+@media(max-width:700px){.pk-bet.r{left:calc(50% + 40px)}.pk-bet.l{right:calc(50% + 40px)}}

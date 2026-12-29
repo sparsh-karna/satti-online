@@ -127,7 +127,7 @@ export default function Home() {
     if (!room) { dealSeen.current = null; setDealK(null); return; }
     if (!dealSeen.current || dealSeen.current.room !== room.id) { dealSeen.current = { room: room.id, id: dealId }; return; }
     if (dealId === undefined || dealSeen.current.id === dealId) return;
-    dealSeen.current.id = dealId;
+    const prevDeal = dealSeen.current.id; dealSeen.current.id = dealId; let done = false;
     const pokerGame = isPoker(room.game), total = pokerGame ? ((room.state as PokerState | null)?.dealOrder.length ?? 0) * ((room.state as PokerState | null)?.per ?? 2) : room.game === "satti" ? 52 : 30;
     const step = pokerGame ? 45 : room.game === "satti" ? 60 : 90, what = room.game === "satti" ? "kings" : "aces";
     const voided = (room.state as { voided?: { seat: number; count: number; post: boolean }[] }).voided ?? [], names = room.seats.map(x => x.name);
@@ -140,17 +140,17 @@ export default function Home() {
         setPopup({ name: names[v.seat] ?? "A player", count: v.count, what }); await sleep(3300); setPopup(null);
         if (dead) return;
       }
-      await pass(); if (!dead) setDealK(null);
+      await pass(); if (!dead) { done = true; setDealK(null); }
     })();
-    return () => { dead = true; setPopup(null); };
+    return () => { dead = true; setPopup(null); if (!done && dealSeen.current) dealSeen.current.id = prevDeal; }; // an interrupted animation (e.g. React dev double-effect) restarts instead of leaving the table stuck "dealing"
   }, [dealId, room?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The host's browser paces the bots (about one move a second); the server decides every move.
   useEffect(() => {
-    if (!room || !isHost || !room.botTurn || dealing) return;
-    const id = window.setTimeout(() => { void api("bot", { ...creds, roomId: room.id, expectedVersion: room.revision }).then(d => d.room && accept(d.room)).catch(() => {}); }, room.game === "325" ? 1100 : isPoker(room.game) ? 1000 : 900);
+    if (!room || !room.botTurn || dealing) return;
+    const id = window.setTimeout(() => { void api("bot", { ...creds, roomId: room.id, expectedVersion: room.revision }).then(d => d.room && accept(d.room)).catch(() => {}); }, (room.game === "325" ? 1100 : isPoker(room.game) ? 1000 : 900) + (isHost ? 0 : 1500 + Math.random() * 1000)); // the host paces bots; anyone else steps in if the host's tab is asleep
     return () => window.clearTimeout(id);
-  }, [room, isHost, dealing, creds, accept]);
+  }, [room?.revision, room?.botTurn, room?.id, isHost, dealing, creds, accept]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Turn timer. The server owns the deadline; any seated player reports an expired clock and the server auto-plays.
   useEffect(() => {
@@ -273,8 +273,9 @@ export default function Home() {
                     {isHost && <button onClick={() => void act("removeBot", { botId: s.id })} aria-label="Remove bot"><X size={14} /></button>}</span>}</div>)}</div>
                 {isHost && room.seats.length < maxSeats && <div className="bot-add"><Bot size={16} /> Add a bot <select value={botLevel} onChange={e => setBotLevel(e.target.value as Diff)}>{DIFFS.map(d => <option key={d} value={d}>{d}</option>)}</select>
                   <button className="ghost-btn" disabled={busy} onClick={() => void act("addBot", { difficulty: botLevel })}>+ Add</button></div>}
-                {isPoker(room.game) && <div className="bot-add pk-cfg">♠ Blinds {isHost ? <select value={BLINDS.findIndex(b => b[0] === room.cfg.sb)} onChange={e => void act("setPoker", { blinds: Number(e.target.value), stack: room.cfg.stack })}>{BLINDS.map((b, k) => <option key={k} value={k}>{b[0]} / {b[1]}</option>)}</select> : <em className="timer-val">{room.cfg.sb} / {room.cfg.bb}</em>}
-                  &nbsp; Buy-in {isHost ? <select value={room.cfg.stack} onChange={e => void act("setPoker", { blinds: BLINDS.findIndex(b => b[0] === room.cfg.sb), stack: Number(e.target.value) })}>{STACKS.map(v => <option key={v} value={v}>${v.toLocaleString("en-US")} ({Math.round(v / room.cfg.bb)} BB)</option>)}</select> : <em className="timer-val">${room.cfg.stack.toLocaleString("en-US")}</em>}</div>}
+                {isPoker(room.game) && <div className="bot-add pk-cfg">♠ Blinds {isHost ? <select value={BLINDS.findIndex(b => b[0] === room.cfg.sb)} onChange={e => void act("setPoker", { blinds: Number(e.target.value), stack: room.cfg.stack, cur: room.cfg.cur ?? "$" })}>{BLINDS.map((b, k) => <option key={k} value={k}>{b[0]} / {b[1]}</option>)}</select> : <em className="timer-val">{room.cfg.sb} / {room.cfg.bb}</em>}
+                  &nbsp; Buy-in {isHost ? <select value={room.cfg.stack} onChange={e => void act("setPoker", { blinds: BLINDS.findIndex(b => b[0] === room.cfg.sb), stack: Number(e.target.value), cur: room.cfg.cur ?? "$" })}>{STACKS.map(v => <option key={v} value={v}>{room.cfg.cur ?? "$"}{v.toLocaleString("en-US")} ({Math.round(v / room.cfg.bb)} BB)</option>)}</select> : <em className="timer-val">{room.cfg.cur ?? "$"}{room.cfg.stack.toLocaleString("en-US")}</em>}
+                  &nbsp; Currency {isHost ? <select value={room.cfg.cur ?? "$"} onChange={e => void act("setPoker", { blinds: BLINDS.findIndex(b => b[0] === room.cfg.sb), stack: room.cfg.stack, cur: e.target.value })}>{["$", "₹", "€", "£", ""].map(c => <option key={c} value={c}>{c || "None (plain chips)"}</option>)}</select> : <em className="timer-val">{room.cfg.cur || "None"}</em>}</div>}
                 <div className="bot-add">⏱ Turn timer {isHost ? <select value={room.timer} onChange={e => void act("setTimer", { timer: Number(e.target.value) })}>{[0, 10, 15, 20, 30, 45, 60, 90].map(v => <option key={v} value={v}>{v ? `${v}s per move` : "Off"}</option>)}</select> : <em className="timer-val">{room.timer ? `${room.timer}s per move` : "Off"}</em>}</div>
                 {isHost ? <button className="primary-btn start-btn" onClick={() => act("start")} disabled={busy || !canStart}>Start game <span>→</span></button> : <p className="waiting-note">Waiting for the host to deal the cards…</p>}
                 {!canStart && <p className="hint">{room.game === "325" ? "Exactly 3 players are needed (add bots to fill seats)." : "At least 2 players are needed."}</p>}
