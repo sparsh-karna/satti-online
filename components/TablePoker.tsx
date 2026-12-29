@@ -53,7 +53,9 @@ function ActionBar({ st, stack, busy, onBet }: { st: PokerState; stack: number; 
     {L.canRaise && <div className="pk-raise">
       <div className="pk-presets">{presets.map(([k, v]) => <button key={k} className={amt === v ? "on" : ""} onClick={() => setAmt(v)} disabled={busy}>{k}<small>{$(v)}</small></button>)}</div>
       <div className="pk-slider"><input type="range" min={L.minTo} max={L.maxTo} step={1} value={amt} onChange={e => setAmt(Number(e.target.value))} aria-label="Bet size" />
-        <input className="pk-num" type="number" min={L.minTo} max={L.maxTo} value={amt} onChange={e => setAmt(Math.min(L.maxTo, Math.max(0, Number(e.target.value) || 0)))} aria-label="Bet amount" /></div>
+<div className="pk-step"><button type="button" onClick={() => setAmt(v => Math.max(L.minTo, v - st.cfg.bb))} disabled={busy || amt <= L.minTo} aria-label="Decrease bet">−</button>
+          <input className="pk-num" type="number" min={L.minTo} max={L.maxTo} value={amt} onChange={e => setAmt(Math.min(L.maxTo, Math.max(0, Number(e.target.value) || 0)))} aria-label="Bet amount" />
+          <button type="button" onClick={() => setAmt(v => Math.min(L.maxTo, v + st.cfg.bb))} disabled={busy || amt >= L.maxTo} aria-label="Increase bet">+</button></div></div>
     </div>}
     <div className="pk-btns">
       <button className="pk-fold" disabled={busy} onClick={() => onBet("fold")}>FOLD</button>

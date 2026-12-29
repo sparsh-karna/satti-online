@@ -451,3 +451,7 @@
 /* bet chips sit beside the name plate, never on top of it */
 .pk-bet{left:auto;top:62%;transform:translateY(-50%)!important;white-space:nowrap}.pk-bet.r{left:calc(50% + 62px)}.pk-bet.l{right:calc(50% + 62px)}
 @media(max-width:700px){.pk-bet.r{left:calc(50% + 40px)}.pk-bet.l{right:calc(50% + 40px)}}
+
+.pk-num{-moz-appearance:textfield;appearance:textfield;width:76px;border:0;background:transparent;padding:7px 2px;text-align:center}.pk-num::-webkit-outer-spin-button,.pk-num::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.pk-num:focus{outline:none}
+.pk-step{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:#08110d;overflow:hidden}.pk-step:focus-within{border-color:var(--acc)}
+.pk-step button{width:34px;align-self:stretch;border:0;background:#101c16;color:var(--acc);font:600 18px 'DM Mono';cursor:pointer;transition:background .15s}.pk-step button:hover:not(:disabled){background:#1b2d22}.pk-step button:disabled{opacity:.3;cursor:not-allowed}
